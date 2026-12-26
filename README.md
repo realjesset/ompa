@@ -196,3 +196,7 @@ site/              ompa.dev, a static page, and the pictures used here
 **To add a setting:** give it a default in `settings.luau`, a row in `prefs.luau`, and read it with `settings.get`.
 
 **To release:** raise `version` in `plugin/plugin.toml` and push to `main`. Installing always takes the tip of `main`, so keep it working.
+
+## License
+
+[MIT](LICENSE)
