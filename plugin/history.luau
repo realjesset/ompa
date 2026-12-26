@@ -27,13 +27,20 @@ history.group_of = group_of
 
 -- Whether message `m`'s steps are too many to show unasked.
 function history.folds(m: any): boolean
-	return m.tools ~= nil and #m.tools > history.STEPS + FOLD
+	return m.tools ~= nil and m.event == nil and #m.tools > history.STEPS + FOLD
 end
 
 -- How many rows message `i`'s steps take.
 local function rows(L: any, i: number, m: any): number
 	local n = #(m.tools or {})
-	if not history.folds(m) then
+	if m.event == "mail" and not L.open[i] then
+		-- Folded away, but for a step that waits for you.
+		local asks = 0
+		for _, t in m.tools or {} do
+			asks += if t.status == "ask" then 6 else 0
+		end
+		return asks
+	elseif not history.folds(m) then
 		return n
 	elseif L.open[i] then
 		return n + 1
@@ -55,9 +62,11 @@ local function draw(L: any, g: number, on: boolean)
 end
 
 -- About how tall a message draws, in px. Only has to be near: Tern measures what it shows.
-local function guess(m: any, steps: number): number
+local function guess(m: any, steps: number, open: boolean): number
 	local text: string = m.text
-	if m.event then
+	if m.event == "mail" then
+		return 38 + 30 * steps + (if open then 110 + (#text + #m.ask) // 80 * 22 else 0)
+	elseif m.event then
 		return 30 + #text // 96 * 18
 	elseif m.question then
 		local q = m.question
@@ -72,8 +81,10 @@ local function guess(m: any, steps: number): number
 end
 
 -- About how many nodes a message takes.
-local function weight(m: any, steps: number): number
-	if m.from == "you" then
+local function weight(m: any, steps: number, open: boolean): number
+	if m.event == "mail" then
+		return 14 + 14 * steps + (if open then 60 + (#m.text + #m.ask) // 40 else 0)
+	elseif m.from == "you" then
 		return 3 + 12 * #(m.images or {})
 	elseif m.event then
 		return 8
@@ -192,7 +203,8 @@ end
 local function measure(L: any, i: number)
 	local m, g = L.items[i], group_of(i)
 	local steps = rows(L, i, m)
-	local h, w = guess(m, steps), weight(m, steps)
+	local open = L.open[i] == true
+	local h, w = guess(m, steps, open), weight(m, steps, open)
 	local more = w - (L.weights[i] or 0)
 	L.size[g] = (L.size[g] or 0) - (L.heights[i] or 0) + h
 	L.cost[g] = (L.cost[g] or 0) + more

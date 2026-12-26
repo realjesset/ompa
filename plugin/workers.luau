@@ -42,7 +42,7 @@ export type Event = { kind: string, text: string, worker: string?, pane: number?
 export type Hooks = {
 	changed: () -> (),
 	event: (e: Event) -> (),
-	tell: (text: string) -> (), -- a message to the bot that the user does not see as theirs
+	tell: (text: string, worker: string?) -> (), -- a message to the bot, about one worker, that the user does not see as theirs
 	ask: (q: Question) -> (),
 	owner: (pane: number) -> string?, -- another bot already using that pane
 }
@@ -350,7 +350,7 @@ function workers.new(bot_id: string, bot_name: string, hooks: Hooks, saved: any)
 			drop(w)
 			event("closed", w.title .. ": " .. how, w)
 			hooks.tell("Worker " .. w.id .. " (" .. w.title .. ") is gone: " .. how .. ". It is off your list. Check in " .. w.where
-				.. " what it left behind, then start it again only if the task still needs it.")
+				.. " what it left behind, then start it again only if the task still needs it.", w.id)
 		end
 	end
 
@@ -615,7 +615,7 @@ function workers.new(bot_id: string, bot_name: string, hooks: Hooks, saved: any)
 		hooks.changed()
 		if news then
 			hooks.tell("Worker " .. w.id .. " (" .. w.title .. ") has a dialog open and waits. Read it with worker_read. If it is technical or a "
-				.. "safe permission inside its task, answer it with `tern send " .. w.pane .. " keys <keys>`. If only the user can decide it, use ask_user.")
+				.. "safe permission inside its task, answer it with `tern send " .. w.pane .. " keys <keys>`. If only the user can decide it, use ask_user.", w.id)
 		end
 	end
 
@@ -643,7 +643,7 @@ function workers.new(bot_id: string, bot_name: string, hooks: Hooks, saved: any)
 				else " It left no message; look with worker_read.")
 			.. "\n\nIf it asks something: settle a technical question yourself with evidence and send it with worker_reply; pass on with ask_user "
 			.. "only what the user alone can decide. If it says it is finished: check the result yourself, then call worker_done, or worker_reply "
-			.. "with what is still wrong.")
+			.. "with what is still wrong.", w.id)
 	end
 
 	function W.pane_closed(ev: any, _cx: any)

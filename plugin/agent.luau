@@ -40,12 +40,14 @@ export type Options = {
 	tools: { any }, -- host tools: omp offers them, `hooks.call` runs them
 	approval: { [string]: string },
 	window: string, -- the window `tern` commands mean
+	team: string, -- the other bots, for its instructions
 }
 
 export type Helper = { id: string, title: string, state: "working" | "done" | "failed", doing: string? }
 
 export type Hooks = {
 	busy: (working: boolean) -> (),
+	rested: () -> (), -- it is done with every message it was given, and nothing in it will wake it
 	message: () -> (), -- a new reply begins
 	text: (delta: string) -> (),
 	ended: (text: string, err: string?) -> (), -- the reply is whole
@@ -110,7 +112,7 @@ function agent.start(id: string, opts: Options, hooks: Hooks): any
 	guide = string.gsub(guide, "{main_tern}", function()
 		return MAIN_TERN
 	end)
-	tern.fs.write(dir .. "/prompt.md", opts.soul .. "\n\n" .. guide)
+	tern.fs.write(dir .. "/prompt.md", opts.soul .. "\n\n" .. guide .. "\n\n" .. opts.team)
 	local tools = if opts.access == "Read only" then LOOK_TOOLS elseif opts.mode == "inside" then TOOLS .. ",task" else TOOLS
 
 	local self: any = { alive = true }
@@ -119,16 +121,25 @@ function agent.start(id: string, opts: Options, hooks: Hooks): any
 	local errors = "" -- the end of stderr
 	local sent = 0
 	local titles: { [string]: string } = {} -- [sub-agent] = its title: not every frame names it
+	local open: { [string]: boolean } = {} -- [command id] = a prompt whose turn is not over
+	local settled = true
 
 	local function write(frame: any)
 		if self.alive then
 			child:write(tern.json.encode(frame) .. "\n")
 		end
 	end
-	local function command(frame: any)
+	local function command(frame: any): string
 		sent += 1
 		frame.id = "c" .. sent
 		write(frame)
+		return frame.id
+	end
+	-- After anything that may have been the last of its work.
+	local function check()
+		if settled and next(open) == nil then
+			hooks.rested()
+		end
 	end
 	local function respond(request: string, answer: any)
 		answer.type, answer.id = "extension_ui_response", request
@@ -142,6 +153,7 @@ function agent.start(id: string, opts: Options, hooks: Hooks): any
 
 	local on: { [string]: (f: any, cx: any) -> () } = {
 		agent_start = function()
+			settled = false
 			hooks.busy(true)
 		end,
 		agent_end = function(f)
@@ -173,19 +185,30 @@ function agent.start(id: string, opts: Options, hooks: Hooks): any
 			hooks.tool_done(f.toolCallId, f.isError == true)
 		end,
 		prompt_result = function(f)
+			open[f.id or ""] = nil
 			if f.sessionSettled then
+				settled = true
 				hooks.busy(false)
 			end
 			if f.status == "error" and not f.agentInvoked then
 				hooks.failed(f.error and f.error.message or "The message failed.")
 			end
 			command({ type = "get_state" })
+			check()
 		end,
 		session_settled = function()
+			settled = true
 			hooks.busy(false)
+			check()
 		end,
 		response = function(f)
-			if not f.success then
+			if f.command == "prompt" and (not f.success or (f.data and f.data.agentInvoked == false)) then
+				open[f.id or ""] = nil -- over before it reached the model: no prompt_result follows
+				if not f.success then
+					hooks.failed(tostring(f.error))
+				end
+				check()
+			elseif not f.success then
 				hooks.failed(f.command .. ": " .. tostring(f.error))
 			elseif f.command == "get_state" then
 				if f.data.contextUsage and f.data.contextUsage.percent then
@@ -270,7 +293,7 @@ function agent.start(id: string, opts: Options, hooks: Hooks): any
 
 	-- `images`: omp's ImageContent items.
 	function self.prompt(text: string, images: { any }?)
-		command({ type = "prompt", message = text, images = images, streamingBehavior = "steer" })
+		open[command({ type = "prompt", message = text, images = images, streamingBehavior = "steer" })] = true
 	end
 	function self.abort()
 		command({ type = "abort" })

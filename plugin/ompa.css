@@ -207,21 +207,29 @@ html:has(.plugin-mount[data-plugin='ompa'] :is(.bots.on, .ompa-prefs)) #needs { 
 		position: relative; flex: none; display: inline-grid; place-items: center;
 		width: 32px; height: 32px; border-radius: 9px; font: 600 12px/1 var(--sans); letter-spacing: 0.01em;
 		background: var(--fill-3); color: var(--t2);
+		&.xs { width: 20px; height: 20px; border-radius: 6px; }
 		&.sm { width: 28px; height: 28px; border-radius: 8px; font-size: 11px; }
 		&.lg { width: 40px; height: 40px; border-radius: 11px; font-size: 14px; }
 		&.xl { width: 56px; height: 56px; border-radius: 16px; font-size: 19px; }
 		&.xl .bots-ico, &.xl .bots-ico svg { width: 24px; height: 24px; }
 		&.group, &.you { border-radius: 50%; }
 		&.you { font-size: 10px; }
-		&.h1 { color: var(--data-1); }
-		&.h2 { color: var(--data-2); }
-		&.h3 { color: var(--data-3); }
-		&.h4 { color: var(--data-4); }
-		&.h5 { color: var(--data-5); }
-		&.h6 { color: var(--data-6); }
-		&.h7 { color: var(--data-7); }
-		&.h8 { color: var(--data-8); }
-		&.h9 { color: var(--data-9); }
+	}
+	/* A bot's own color, wherever it is named: one of Tern's data hues. */
+	:is(.bots-av, .bots-face, .bots-tag, .bots-who-n).h1 { color: var(--data-1); --hue: var(--data-1); }
+	:is(.bots-av, .bots-face, .bots-tag, .bots-who-n).h2 { color: var(--data-2); --hue: var(--data-2); }
+	:is(.bots-av, .bots-face, .bots-tag, .bots-who-n).h3 { color: var(--data-3); --hue: var(--data-3); }
+	:is(.bots-av, .bots-face, .bots-tag, .bots-who-n).h4 { color: var(--data-4); --hue: var(--data-4); }
+	:is(.bots-av, .bots-face, .bots-tag, .bots-who-n).h5 { color: var(--data-5); --hue: var(--data-5); }
+	:is(.bots-av, .bots-face, .bots-tag, .bots-who-n).h6 { color: var(--data-6); --hue: var(--data-6); }
+	:is(.bots-av, .bots-face, .bots-tag, .bots-who-n).h7 { color: var(--data-7); --hue: var(--data-7); }
+	:is(.bots-av, .bots-face, .bots-tag, .bots-who-n).h8 { color: var(--data-8); --hue: var(--data-8); }
+	:is(.bots-av, .bots-face, .bots-tag, .bots-who-n).h9 { color: var(--data-9); --hue: var(--data-9); }
+	/* A group: two of its members, one behind the other. */
+	.bots-av.group .bots-face {
+		position: absolute; width: 66%; height: 66%; border-radius: 32%; background: var(--bg-5);
+		&.f1 { left: 2%; top: 2%; }
+		&.f2 { right: 2%; bottom: 2%; box-shadow: 0 0 0 1.5px var(--bots-bg); }
 	}
 	.bots-dot {
 		position: absolute; right: -2px; bottom: -2px; width: 8px; height: 8px; border-radius: 50%;
@@ -464,6 +472,69 @@ html:has(.plugin-mount[data-plugin='ompa'] :is(.bots.on, .ompa-prefs)) #needs { 
 		> .bots-msg-time { flex: none; }
 	}
 	.bots-event-text { flex: 0 1 auto; min-width: 0; overflow-wrap: anywhere; }
+
+	/* What one bot said to another: a small tag with both faces, which unfolds to the exchange. */
+	.bots-mail { margin-top: 8px; padding-left: 40px; font-size: 13px; line-height: 20px; &.new { animation: bots-rise 420ms var(--out) both; } }
+	.bots-mail-line { display: flex; align-items: center; gap: 10px; min-width: 0; }
+	.bots-mail-tag {
+		display: inline-flex; align-items: center; gap: 5px; min-width: 0; height: 28px; padding: 0 8px 0 4px; border-radius: 14px; color: var(--t3); white-space: nowrap;
+		background: var(--fill-1, var(--fill-2)); box-shadow: inset 0 0 0 1px var(--l1);
+		transition: background 0.15s var(--ease), color 0.15s var(--ease), box-shadow 0.15s var(--ease);
+		&:hover { color: var(--t2); background: var(--fill-2); box-shadow: inset 0 0 0 1px var(--l2); }
+		.bots-ico, .bots-ico svg { width: 12px; height: 12px; }
+	}
+	.bots-mail.working .bots-mail-tag { box-shadow: inset 0 0 0 1px var(--live-ring); }
+	.bots-mail.failed .bots-mail-state { color: var(--bad-ink); }
+	.bots-mail-faces { display: inline-flex; margin-right: 2px; .bots-av { background: var(--bg-5); } .bots-av + .bots-av { margin-left: -3px; box-shadow: 0 0 0 1.5px var(--bots-bg); } }
+	.bots-mail-tag:hover .bots-av { transform: rotate(-6deg) scale(1.08); }
+	.bots-mail-tag:hover .bots-av + .bots-av { transform: rotate(6deg) scale(1.08); }
+	.bots-mail-ok { color: var(--ok-ink); }
+	.bots-mail-chev { transform: rotate(-90deg); transition: transform 0.26s var(--out); }
+	.bots-mail.open .bots-mail-chev { transform: none; }
+	.bots-who-n { font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+	.bots-mail-card {
+		display: flex; flex-direction: column; gap: 12px; margin-top: 6px; padding: 12px 14px 8px; border-radius: var(--r-card);
+		background: var(--bg-4); box-shadow: inset 0 0 0 1px var(--l1); animation: bots-rise 240ms var(--out) both;
+	}
+	.bots-mail > .bots-ask { margin-top: 6px; }
+	.bots-mail-part { display: flex; align-items: flex-start; gap: 10px; }
+	.bots-mail-body { flex: 1 1 0; min-width: 0; user-select: text; cursor: text; }
+	.bots-mail-foot { display: flex; justify-content: flex-end; }
+	.bots-stuck { display: flex; align-items: center; gap: 10px; margin: 12px 0 0 40px; color: var(--warn-ink); font-size: 13px; }
+
+	/* A bot called in a message. */
+	.bots-tag {
+		display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 6px; border-radius: 7px; vertical-align: bottom; white-space: nowrap; font-weight: 600; line-height: 20px;
+		color: var(--accent-ink); background: rgb(from var(--hue, var(--accent)) r g b/14%);
+		&.link { cursor: pointer; }
+		&.link:hover { background: rgb(from var(--hue, var(--accent)) r g b/24%); }
+		.bots-face { width: 14px; height: 14px; }
+	}
+
+	/* The menu `@` opens over the composer, in the place and at the row height of omp's. */
+	.bots-tags-box { position: relative; height: 0; z-index: 3; }
+	.bots-tags {
+		position: absolute; left: 0; right: 0; bottom: 6px; padding: 5px; border-radius: 14px; animation: bots-rise 160ms var(--out) both;
+		background: var(--pop-fill); backdrop-filter: var(--pop-filter); box-shadow: var(--pop-shadow);
+	}
+	.bots-tags-row {
+		display: flex; align-items: center; gap: 9px; width: 100%; height: 30px; padding: 0 10px; border-radius: 9px; text-align: left; font-size: 13px;
+		&:hover { background: var(--fill-1, var(--fill-2)); }
+		&.on { background: var(--fill-3); }
+		> .bots-ico { width: 20px; color: var(--t3); }
+	}
+	.bots-tags-name { flex: none; font-weight: 600; }
+	.bots-tags-about { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--t3); }
+	.bots-tags-tag { flex: none; color: var(--t3); font-size: 12px; }
+
+	/* A group's members, and who could join. */
+	.bots-member { display: flex; align-items: center; gap: 8px; > .bots-row { flex: 1 1 0; min-width: 0; } > .bots-btn { flex: none; } .bots-row-txt > span { flex: none; } }
+	.bots-pick-list { display: flex; flex-direction: column; gap: 2px; max-height: 208px; overflow-y: auto; padding: 4px; border-radius: 10px; background: var(--bg-1); box-shadow: inset 0 0 0 1px var(--l2); scrollbar-width: thin; }
+	.bots-pick-row {
+		flex: none; display: flex; align-items: center; gap: 9px; height: 30px; padding: 0 8px; border-radius: 7px; text-align: left;
+		&:hover { background: var(--fill-1, var(--fill-2)); }
+		&.on { background: var(--fill-2); }
+	}
 
 	.bots-working { display: flex; align-items: center; gap: 10px; margin: 20px 0 0 40px; color: var(--t3); font-size: 13px; }
 

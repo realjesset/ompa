@@ -2,21 +2,28 @@
 -- Small pieces every screen of the bot panel shares. Nothing here keeps state.
 local kit = tern.kit
 local shots = require("shots")
+local tags = require("tags")
 
 local parts = {}
 
 -- The class names kit's helpers give a glyph and a caption inside this panel.
 parts.LOOK = table.freeze({ icon = "bots-ico", caption = "bots-lbl", inline = false, seg = "bots-seg" })
 
--- Avatars take one of Tern's nine data hues (ompa.css `.h1`…`.h9`), picked by name.
+-- Avatars take one of Tern's nine data hues (ompa.css `.h1`…`.h9`), picked by name. `looks` has what the bots of the
+-- team got: two whose names pick the same are told apart by giving the later one the next that is free.
 local HUES = 9
+local looks: { [string]: { hue: number, seed: string } } = {}
 
-local function hue(seed: string): number
+local function own_hue(seed: string): number
 	local h = 0
 	for i = 1, #seed do
 		h = (h * 31 + string.byte(seed, i)) % 9973
 	end
 	return h % HUES + 1
+end
+
+local function hue(name: string): number
+	return if looks[name] then looks[name].hue else own_hue(name)
 end
 
 -- A bot's face, built from its name: a head, something on top, eyes and a mouth. ompa.css moves the parts by mood.
@@ -38,7 +45,7 @@ local EYES = {
 }
 local MOUTHS = { "M13.6 22.4Q16 24 18.4 22.4", "M14 22.8H18", "M14.6 22.2Q16.6 23.6 18.6 21.8" }
 
-local function face(name: string): string
+local function drawing(name: string): string
 	local h = 7
 	for i = 1, #name do
 		h = (h * 33 + string.byte(name, i)) % 99991
@@ -54,18 +61,63 @@ local function face(name: string): string
 		.. '<path class="mouth" d="' .. pick(MOUTHS) .. '"/></svg>'
 end
 
+local function face(name: string): string
+	return drawing(if looks[name] then looks[name].seed else name)
+end
+
+-- Gives each of the team's bots, oldest first, a color and a face of its own as far as they go round.
+function parts.cast(names: { string })
+	table.clear(looks)
+	local hues: { [number]: boolean }, faces: { [string]: boolean } = {}, {}
+	for k, name in names do
+		local h = own_hue(name)
+		for _ = 1, if k <= HUES then HUES else 0 do
+			if not hues[h] then
+				break
+			end
+			h = h % HUES + 1
+		end
+		hues[h] = true
+		local seed, tries = name, 0
+		while faces[drawing(seed)] and tries < 20 do
+			tries += 1
+			seed = name .. tries
+		end
+		faces[drawing(seed)] = true
+		looks[name] = { hue = h, seed = seed }
+	end
+end
+
 function parts.glyph(parent: any, key: string, name: string, class: string?): any
 	return kit.glyph(parent, key, name, class or "bots-ico")
 end
 
--- `size` is sm, md, lg or xl; `status` (warning, pending, success) adds the dot and, with `working`, sets the mood.
-function parts.avatar(parent: any, key: string, name: string, size: string, group: boolean?, status: string?, working: boolean?): any
+-- The names of a group's members, for its avatar; nil for a bot.
+function parts.faces(model: any, bot: any): { string }?
+	if not bot.group then
+		return nil
+	end
+	local out = {}
+	for _, id in bot.members or {} do
+		if model.bots[id] then
+			table.insert(out, model.bots[id].name)
+		end
+	end
+	return out
+end
+
+-- `size` is xs, sm, md, lg or xl; `group` a group's members (parts.faces): two of their faces stand for it. `status` (warning, pending, success) adds the dot and, with `working`, sets the mood.
+function parts.avatar(parent: any, key: string, name: string, size: string, group: { string }?, status: string?, working: boolean?): any
 	local mood = if working or status == "pending" then " work" elseif status == "warning" then " wait" elseif status then " idle" else ""
 	local av = kit.el(parent, key, "span", {
 		class = "bots-av " .. size .. (if group then " group" else " h" .. hue(name)) .. mood,
 		["aria-hidden"] = "true",
 	})
-	if group then
+	if group and #group > 1 then
+		for k = 1, 2 do
+			kit.el(av, "f" .. k, "span", { class = "bots-face f" .. k .. " h" .. hue(group[k]), svg = face(group[k]) })
+		end
+	elseif group then
 		parts.glyph(av, "i", "users")
 	else
 		kit.el(av, "f", "span", { class = "bots-face", svg = face(name) })
@@ -95,6 +147,11 @@ function parts.icon_button(parent: any, key: string, icon: string, label: string
 		on = { click = click },
 	}, icon, nil, parts.LOOK)
 	return b
+end
+
+-- A bot's name in its own color.
+function parts.who(parent: any, key: string, name: string): any
+	return kit.el(parent, key, "span", { class = "bots-who-n h" .. hue(name), text = name })
 end
 
 -- Tern's badge. `tone` is warning or accent.
@@ -172,19 +229,54 @@ function parts.image_name(parent: any, key: any, n: number): any
 	return box
 end
 
--- What the user wrote, its picture markers as omp's chips.
-function parts.sent_text(parent: any, key: string, class: string, m: any)
+-- Whether something in a message is a tag: a bot's, a group's, or everyone and you.
+function parts.known(S: any): (string) -> boolean
+	return function(name)
+		return S.tags[name] ~= nil or tags.EVERYONE[name] == true or tags.USER[name] == true
+	end
+end
+
+-- A bot called in text: its face and name in its own color. A click opens its chat.
+function parts.tag(S: any, parent: any, key: any, name: string): any
+	local id = S.tags[name]
+	local bot = if id then S.model.bots[id] else nil
+	if not bot then
+		return kit.el(parent, key, "span", { class = "bots-tag", text = "@" .. name })
+	end
+	local chip = kit.el(parent, key, "span", { class = "bots-tag link" .. (if bot.group then "" else " h" .. hue(bot.name)), title = "Open " .. bot.name,
+		on = { click = function(ui)
+			S.send(ui, "open", id)
+		end } })
+	if not bot.group then
+		kit.el(chip, "f", "span", { class = "bots-face", svg = face(bot.name), ["aria-hidden"] = "true" })
+	end
+	kit.el(chip, "n", "span", { text = bot.name })
+	return chip
+end
+
+-- What the user wrote: its picture markers as omp's chips, its tags as the bots'.
+function parts.sent_text(S: any, parent: any, key: string, class: string, m: any)
 	local count = #(m.images or {})
-	if count == 0 then
+	if count == 0 and not string.find(m.text, "@", 1, true) then
 		kit.el(parent, key, "div", { class = class, text = m.text })
 		return
 	end
 	local box = kit.el(parent, key .. "-i", "div", { class = class })
 	local k = 0
-	shots.split(m.text, count, function(text)
-		k += 1
-		kit.el(box, k, "span", { text = text })
-	end, function(n)
+	local function piece(text: string)
+		tags.split(text, parts.known(S), function(plain)
+			k += 1
+			kit.el(box, k, "span", { text = plain })
+		end, function(name)
+			k += 1
+			parts.tag(S, box, k, name)
+		end)
+	end
+	if count == 0 then
+		piece(m.text)
+		return
+	end
+	shots.split(m.text, count, piece, function(n)
 		k += 1
 		parts.image_name(box, k, n)
 	end)
@@ -242,11 +334,8 @@ end
 -- The muted line under a bot's name: what it does and the model its next message uses.
 function parts.meta(model: any, bot: any): string
 	if bot.group then
-		local names = {}
-		for _, id in bot.members or {} do
-			table.insert(names, model.bots[id].name)
-		end
-		return table.concat(names, ", ")
+		local names = parts.faces(model, bot) :: { string }
+		return if #names == 0 then "No members" else table.concat(names, ", ")
 	end
 	return bot.role .. " · " .. bot.model_short
 end

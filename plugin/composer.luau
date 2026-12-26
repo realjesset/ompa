@@ -8,6 +8,7 @@ local shots = require("shots")
 local chat = require("chat")
 local crew = require("crew")
 local picker = require("picker")
+local tagger = require("tagger")
 
 local composer = {}
 
@@ -34,7 +35,7 @@ local function submit(S: any, ui: any)
 		S.send(ui, "send", text)
 		shots.sent(S, sel)
 	end
-	S.drafts[sel] = nil
+	S.drafts[sel], S.tagging, S.untagged = nil, nil, nil
 	local L = history.log(S, sel)
 	L.follow = true
 	chat.near(S, ui, L)
@@ -50,13 +51,41 @@ local function submit(S: any, ui: any)
 	S.redraw(ui)
 end
 
+-- The model and thinking level, which open the picker.
+local function model_chip(S: any, bar: any, bot: any)
+	local model = S.model
+	local chip = kit.button(bar, "model", {
+		class = if S.picker then "bots-chip on" else "bots-chip",
+		["aria-label"] = bot.model_label .. ", " .. parts.effort_label(model, bot.effort) .. " thinking",
+		title = "Model and thinking level",
+		["aria-haspopup"] = "dialog", ["aria-expanded"] = if S.picker then "true" else "false",
+		on = { click = function(ui)
+			picker.toggle(S, ui)
+		end },
+	})
+	parts.effort(chip, "eff", bot.effort)
+	kit.el(chip, "name", "span", { text = bot.model_short })
+	parts.glyph(chip, "chev", "chev")
+end
+
+local TAG_KEYS = table.freeze({ up = "tag-prev", down = "tag-next" })
+
 function composer.draw(S: any, col: any, bot: any)
 	local model = S.model
 	local sel = model.sel
 	local draft: string = S.drafts[sel] or ""
 	local images = shots.list(S)
 	local empty = trim(draft) == "" and #images == 0
-	local dock = kit.el(col, "dock", "div", { class = "bots-dock" })
+	local dock = kit.el(col, "dock", "div", { class = "bots-dock", keys = if S.tagging then TAG_KEYS else nil,
+		on = { shortcut = function(ui, ev)
+			if S.tagging then
+				tagger.step(S, if ev.value == "tag-next" then 1 else -1)
+				S.redraw(ui)
+			end
+		end } })
+	if S.tagging then
+		tagger.draw(S, kit.el(dock, "over", "div", { class = "bots-measure bots-tags-box" }))
+	end
 	if S.context == sel then
 		kit.el(dock, "context", "div", { class = "bots-measure bots-context", role = "status",
 			text = math.floor(bot.ctx * 100 + 0.5) .. "% of its context used. It compacts by itself." })
@@ -92,7 +121,7 @@ function composer.draw(S: any, col: any, bot: any)
 
 	kit.field(card, "draft-" .. sel, {
 		class = "bots-draft", rows = "1", value = draft, ["aria-label"] = "Message",
-		placeholder = if bot.group then "Message the room, @ to pick a bot" else "Message " .. bot.name,
+		placeholder = if bot.group then "Message " .. bot.name .. ", @ calls one bot" elseif bot.live and #model.order > 1 then "Message " .. bot.name .. ", @ brings in another bot" else "Message " .. bot.name,
 		on = {
 			-- Enter can't be claimed in a multi-line field: it is seen going down, and the line break it types
 			-- is dropped as the draft is sent. Shift or Alt keep the line break.
@@ -103,17 +132,28 @@ function composer.draw(S: any, col: any, bot: any)
 					S.send(ui, "attach", "paste")
 				end
 				S.entering = ev.value == "Enter" and not ev.shift and not ev.alt
+				-- Tab can't be claimed either: it moves focus on, which then comes back.
+				if ev.value == "Tab" and S.tagging then
+					tagger.pick(S, ui)
+					S.redraw(ui)
+					S.back_to_draft(ui)
+				end
 			end,
 			input = function(ui, ev)
 				if S.entering then
 					S.entering = false
-					submit(S, ui)
+					if tagger.takes_enter(S) then
+						tagger.pick(S, ui)
+						S.redraw(ui)
+					else
+						submit(S, ui)
+					end
 					return
 				end
 				local was = trim(S.drafts[sel] or "") == ""
 				S.caret[sel] = ev.caret or S.caret[sel]
 				shots.typed(S, ui, sel, ev.value)
-				if #images > 0 or was ~= (trim(ev.value) == "") then
+				if tagger.track(S, S.drafts[sel] or "", S.caret[sel]) or #images > 0 or was ~= (trim(ev.value) == "") then
 					S.redraw(ui)
 				end
 			end,
@@ -121,18 +161,9 @@ function composer.draw(S: any, col: any, bot: any)
 	}, true)
 
 	local bar = kit.el(card, "bar", "div", { class = "bots-composer-bar" })
-	local chip = kit.button(bar, "model", {
-		class = if S.picker then "bots-chip on" else "bots-chip",
-		["aria-label"] = bot.model_label .. ", " .. parts.effort_label(model, bot.effort) .. " thinking",
-		title = "Model and thinking level",
-		["aria-haspopup"] = "dialog", ["aria-expanded"] = if S.picker then "true" else "false",
-		on = { click = function(ui)
-			picker.toggle(S, ui)
-		end },
-	})
-	parts.effort(chip, "eff", bot.effort)
-	kit.el(chip, "name", "span", { text = bot.model_short })
-	parts.glyph(chip, "chev", "chev")
+	if not bot.group then
+		model_chip(S, bar, bot)
+	end
 	parts.icon_button(bar, "attach", "plus", "Attach an image", function(ui)
 		S.send(ui, "attach", "pick")
 	end)

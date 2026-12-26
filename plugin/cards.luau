@@ -4,11 +4,13 @@
 local kit = tern.kit
 local parts = require("parts")
 local history = require("history")
+local md = require("md")
 
 local cards = {}
 
 local TOOL_ICONS: { [string]: string } = { read = "doc", edit = "pen", write = "pen", bash = "terminal", grep = "search", glob = "search",
 	workers = "terminal", worker_start = "terminal", worker_read = "eye", worker_reply = "pen", worker_done = "check", ask_user = "users", task = "users",
+	bots = "users", bot_create = "users", group_create = "users", bot_message = "message", group_post = "message",
 	routine_add = "clock", routine_list = "clock", routine_remove = "clock" }
 
 -- Tool rows ---------------------------------------------------------------------------------------------------------
@@ -154,7 +156,7 @@ end
 
 -- Work in other tabs ------------------------------------------------------------------------------------------------
 
-local EVENT_ICONS: { [string]: string } = { started = "terminal", reused = "repeat", question = "help", finished = "eye", done = "check", failed = "warn", closed = "x", routine = "clock" }
+local EVENT_ICONS: { [string]: string } = { started = "terminal", reused = "repeat", question = "help", finished = "eye", done = "check", failed = "warn", closed = "x", routine = "clock", joined = "users", paused = "pause" }
 local ENDED: { [string]: boolean } = { done = true, failed = true, closed = true }
 
 -- Something that happened to a worker: one quiet line between the messages.
@@ -167,8 +169,92 @@ function cards.event(S: any, list: any, i: number, m: any, enter: string)
 		parts.button(row, "open", "Open", "quiet sm", function(ui)
 			S.send(ui, "jump", pane)
 		end)
+	elseif m.open and S.model.bots[m.open] then
+		parts.button(row, "open", "Open", "quiet sm", function(ui)
+			S.send(ui, "open", m.open)
+		end)
 	end
 	kit.el(row, "time", "span", { class = "bots-msg-time", text = m.time })
+end
+
+local MAIL_STATES: { [string]: string } = { queued = "waits its turn", waiting = "still at work", failed = "no answer" }
+
+-- What one bot said to another, or did for a group: a tag with both faces. A click unfolds the exchange.
+function cards.mail(S: any, list: any, L: any, i: number, m: any, enter: string)
+	local model = S.model
+	local open = L.open[i] == true
+	local box = kit.el(list, "m" .. i, "div", { class = "bots-mail " .. m.state .. (if open then " open" else "") .. enter })
+	local line = kit.el(box, "line", "div", { class = "bots-mail-line" })
+	local tag = kit.button(line, "tag", { class = "bots-mail-tag", ["aria-expanded"] = if open then "true" else "false",
+		title = if open then "Fold" else "Show what was said",
+		on = { click = function(ui)
+			history.unfold(L, i)
+			S.redraw(ui)
+		end } })
+	local at_work = m.state == "working"
+	local faces = kit.el(tag, "faces", "span", { class = "bots-mail-faces" })
+	if not m.room then
+		parts.avatar(faces, "a", m.a, "xs")
+	end
+	parts.avatar(faces, "b", m.b, "xs", nil, nil, at_work)
+	if m.room then
+		parts.who(tag, "who", m.b)
+		kit.el(tag, "did", "span", { text = if at_work then "is at work in" else "worked in" })
+		kit.el(tag, "room", "span", { class = "strong", text = m.a })
+	else
+		parts.who(tag, "who", m.a)
+		kit.el(tag, "did", "span", { text = "messaged" })
+		parts.who(tag, "whom", m.b)
+	end
+	if at_work then
+		parts.spinner(tag, "spin", "Working")
+	elseif m.state == "done" then
+		parts.glyph(tag, "ok", "check", "bots-ico bots-mail-ok")
+	elseif MAIL_STATES[m.state] then
+		kit.el(tag, "state", "span", { class = "bots-mail-state", text = "· " .. MAIL_STATES[m.state] })
+	end
+	parts.glyph(tag, "chev", "chev", "bots-ico bots-mail-chev")
+	kit.el(line, "time", "span", { class = "bots-msg-time", text = m.time })
+
+	local steps = m.tools or {}
+	if not open then
+		for j, t in steps do
+			if t.status == "ask" then
+				tool(S, box, "t" .. j, t, i .. "." .. j)
+			end
+		end
+		return
+	end
+	local card = kit.el(box, "card", "div", { class = "bots-mail-card" })
+	local function said(key: string, name: string, text: string)
+		local part = kit.el(card, key, "div", { class = "bots-mail-part" })
+		parts.avatar(part, "av", name, "xs")
+		local body = kit.el(part, "body", "div", { class = "bots-mail-body" })
+		parts.who(body, "who", name)
+		if text ~= "" then
+			md.render(S, kit.el(body, "text", "div", { class = "bots-prose" }), text)
+		end
+		return body
+	end
+	if m.ask ~= "" then
+		said("ask", m.a, m.ask)
+	end
+	local answer = said("answer", m.b, if m.state == "queued" then "" else m.text)
+	if m.text == "" or m.state == "queued" then
+		kit.el(answer, "none", "div", { class = "dim", text = if m.state == "failed" then "No answer" elseif m.state == "done" then "Said nothing" else "No answer yet" })
+	end
+	if #steps > 0 then
+		local list_of = kit.el(answer, "tools", "div", { class = "bots-tools" })
+		for j, t in steps do
+			tool(S, list_of, "t" .. j, t, i .. "." .. j)
+		end
+	end
+	local other = if m.room then m.room elseif m.aid == model.sel then m.bid else m.aid
+	if other and model.bots[other] then
+		parts.button(kit.el(card, "foot", "div", { class = "bots-mail-foot" }), "open", "Open " .. model.bots[other].name, "quiet sm", function(ui)
+			S.send(ui, "open", other)
+		end)
+	end
 end
 
 local TOPICS: { [string]: { label: string, icon: string } } = {

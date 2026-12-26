@@ -51,7 +51,11 @@ local function pages(S: any): { any }
 	end
 
 	local team: { any } = {}
-	local alone = #model.order == 1
+	local bots = 0
+	for _, bot in model.bots do
+		bots += if bot.group then 0 else 1
+	end
+	local alone = bots == 1
 	for _, id in model.order do
 		local bot = model.bots[id]
 		if bot.live then
@@ -67,6 +71,13 @@ local function pages(S: any): { any }
 							S.redraw(ui)
 						end
 					end }
+			end
+			if bot.group then
+				table.insert(team, { id = id, title = bot.name, rows = {
+					{ id = "clear", label = "Clear chat", hint = "Empties the group's chat. What its members remember of it stays.", button = confirm("clear", "Clear chat", "clear") },
+					{ id = "delete", label = "Delete group", hint = "Its members stay on your team.", button = confirm("delete", "Delete group", "delete") },
+				} })
+				continue
 			end
 			table.insert(team, { id = id, title = bot.name, rows = {
 				{ id = "access", label = "Permissions", hint = "What " .. bot.name .. " may do without asking you.", options = access, value = bot.access,
@@ -122,6 +133,12 @@ local function pages(S: any): { any }
 			{ id = "brain", title = "Model", rows = {
 				{ key = "worker_model", label = "Model", hint = "A cheaper model here saves the most.", options = catalog },
 				{ key = "worker_effort", label = "Thinking", options = efforts },
+			} },
+		} },
+		{ id = "talk", label = "Teamwork", icon = "repeat", lead = "What your bots do with each other.", sections = {
+			{ id = "talk", title = "Between bots", rows = {
+				{ key = "talk", label = "Bots may message each other", hint = "One bot asks another for its part, and groups work. The exchange shows as a folded line in both chats." },
+				{ key = "hops", label = "Messages in a row", hint = "So often bots may go back and forth before you have to say something. Each one costs a turn of its model.", range = { 1, 30 } },
 			} },
 		} },
 		{ id = "team", label = "Your bots", icon = "users", lead = "Permissions, memory and clean-up, bot by bot.", sections = team },

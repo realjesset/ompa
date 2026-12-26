@@ -2,6 +2,7 @@
 -- How a bot's tool calls read in the chat: a row's title and target, and all of what a call would do for its approval
 -- card. Arguments arrive as the model wrote them, before omp checks them, so nothing here trusts their types.
 local routines = require("./routines")
+local settings = require("./settings")
 
 local steps = {}
 
@@ -80,6 +81,20 @@ local function describe_work(bot: any, name: string, args: any): (string?, strin
 		return "Finish with worker", worker_title(bot, args)
 	elseif name == "ask_user" then
 		return "Ask you", str(args.question)
+	elseif name == "bots" then
+		return "Look at the team", ""
+	elseif name == "bot_message" then
+		return "Message", str(args.to)
+	elseif name == "group_post" then
+		return "Write in group", str(args.group)
+	elseif name == "bot_create" then
+		local names = {}
+		for _, b in tables(args.bots) do
+			table.insert(names, str(b.name))
+		end
+		return if #names == 1 then "Add a bot" else "Add " .. #names .. " bots", table.concat(names, ", ")
+	elseif name == "group_create" then
+		return "Open a group", str(args.name)
 	elseif name == "routine_add" then
 		return "Add routine", steps.when(args)
 	elseif name == "routine_list" then
@@ -96,9 +111,16 @@ local function describe_work(bot: any, name: string, args: any): (string?, strin
 	return nil, ""
 end
 
--- The tasks a call hands out, for a card that lists them: one approval covers them all.
+-- The tasks a call hands out, or the bots it adds, for a card that lists them: one approval covers them all.
 function steps.jobs(name: string, args: any): { any }?
-	if name ~= "worker_start" then
+	if name == "bot_create" then
+		local out = {}
+		for _, b in tables(args.bots) do
+			local access = str(b.access)
+			table.insert(out, { title = str(b.name), task = str(b.job) .. "\n" .. str(b.voice), where = string.lower(if access == "" then settings.get("bot_access") else access) })
+		end
+		return out
+	elseif name ~= "worker_start" then
 		return nil
 	end
 	local out = {}
@@ -118,6 +140,16 @@ function steps.whole(bot: any, name: string, args: any): string?
 			.. "\n\n" .. str(args.summary) .. "\n\n" .. str(args.proof)
 	elseif name == "routine_add" then
 		return steps.when(args) .. "\n\n" .. str(args.task)
+	elseif name == "bot_message" then
+		return "To " .. str(args.to) .. "\n\n" .. str(args.text)
+	elseif name == "group_post" then
+		return "In " .. str(args.group) .. "\n\n" .. str(args.text)
+	elseif name == "group_create" then
+		local members = {}
+		for _, tag in if type(args.members) == "table" then args.members else {} do
+			table.insert(members, str(tag))
+		end
+		return "With " .. table.concat(members, ", ") .. "\nFor: " .. str(args.topic) .. "\n\n" .. str(args.message)
 	elseif name == "task" then
 		local out = { "Inside the bot, no tab" }
 		if str(args.context) ~= "" then

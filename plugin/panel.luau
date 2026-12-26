@@ -6,7 +6,7 @@ local kit = tern.kit
 -- Loaded one at a time (`load`), most of them when a bot's screen first opens. Tern gives each call here 50 ms by the
 -- clock and stops the panel past that, which loading all of them at once can outlast while the machine is busy.
 local shots: any, parts: any
-local history: any, chat: any, picker: any, composer: any, pages: any
+local history: any, chat: any, picker: any, composer: any, pages: any, tagger: any
 local prefs: any
 
 local ROOT = "bots"
@@ -38,6 +38,10 @@ local S: any = {
 	sure = nil, -- the routine whose Delete waits for a second click
 	prefs = nil, -- the open settings: { page, query, sure }
 	entering = false, -- Enter went down in the composer
+	cast = nil, -- the names faces were last given to
+	tags = {}, -- [tag] = the bot or group it calls
+	tagging = nil, -- the open `@` menu: { at, query, sel } (tagger.luau)
+	untagged = nil, -- where the `@` is whose menu was closed
 	focus = nil, -- the node that last held focus, as `focusin` said
 	out = true, -- focus is outside the panel
 	pressed = false, -- a press or click in the panel was just seen
@@ -66,7 +70,7 @@ local function head(col: any, bot: any)
 	local model = S.model
 	local box = kit.el(col, "head", "header", { class = "bots-measure bots-head" })
 	local who = kit.el(box, "who", "div", { class = "bots-who" })
-	parts.avatar(who, "av", bot.name, "lg", bot.group, bot.status, bot.working ~= nil)
+	parts.avatar(who, "av", bot.name, "lg", parts.faces(model, bot), bot.status, bot.working ~= nil)
 	local txt = kit.el(who, "txt", "div", { class = "bots-who-txt" })
 	kit.el(txt, "name", "h1", { class = "bots-name", text = bot.name })
 	-- With the bot list hidden or no room for it, the name is the way to another bot (ompa.css swaps the two).
@@ -85,11 +89,11 @@ local function head(col: any, bot: any)
 	end)
 	kit.el(txt, "meta", "div", { class = "bots-who-meta", text = parts.meta(model, bot) })
 
-	kit.segmented(box, "tabs", { class = "bots-tabs", ["aria-label"] = "View" }, {
-		{ id = "chat", label = "Chat" },
-		{ id = "soul", label = if bot.group then "Members" else "Character" },
-		{ id = "routines", label = "Routines" },
-	}, model.tab, function(ui, id)
+	local views = { { id = "chat", label = "Chat" }, { id = "soul", label = if bot.group then "Members" else "Character" } }
+	if not (bot.live and bot.group) then
+		table.insert(views, { id = "routines", label = "Routines" })
+	end
+	kit.segmented(box, "tabs", { class = "bots-tabs", ["aria-label"] = "View" }, views, model.tab, function(ui, id)
 		S.send(ui, "tab", id)
 	end)
 
@@ -123,7 +127,7 @@ local function side_row(list: any, id: string)
 			S.send(ui, "open", id)
 		end },
 	})
-	parts.avatar(row, "av", b.name, "md", b.group, b.status, b.working ~= nil)
+	parts.avatar(row, "av", b.name, "md", parts.faces(model, b), b.status, b.working ~= nil)
 	local txt = kit.el(row, "txt", "span", { class = "bots-row-txt" })
 	local l1 = kit.el(txt, "l1", "span", { class = "bots-row-line" })
 	kit.el(l1, "name", "span", { class = "bots-row-name", text = b.name })
@@ -325,6 +329,9 @@ local function back(ui: any)
 	local model = S.model
 	if S.picker then
 		picker.close(S, ui)
+	elseif S.tagging then
+		tagger.close(S)
+		S.redraw(ui)
 	elseif model.form then
 		S.send(ui, "cancel", "")
 	elseif model.soul.editing then
@@ -445,6 +452,15 @@ function S.grab(ui: any, key: string)
 	grab(ui, key)
 end
 
+-- Typing goes on in the message field, after a press or Tab took focus from it.
+function S.back_to_draft(ui: any)
+	local key = chat.draft(S.model.sel)
+	ui.after(0, function(u)
+		S.out = true
+		grab(u, key)
+	end)
+end
+
 -- Takes the controller's model: local state that no longer fits is dropped, and focus follows a change of screen.
 local function take(ui: any, model: any)
 	local was = if S.model and S.model.ready then S.model else nil
@@ -461,6 +477,23 @@ local function take(ui: any, model: any)
 	end
 	for key, value in S.fixed do
 		model[key] = value
+	end
+	table.clear(S.tags)
+	local names = {}
+	for _, id in model.order do
+		local tag = model.bots[id].tag
+		if not model.bots[id].group then
+			table.insert(names, model.bots[id].name)
+		end
+		if tag and not S.tags[tag] then
+			S.tags[tag] = id
+		end
+	end
+	-- Only when it changed: it draws faces.
+	local cast = table.concat(names, "\n")
+	if cast ~= S.cast then
+		S.cast = cast
+		parts.cast(names)
 	end
 	if history then
 		history.show_steps(S, model.settings.steps)
@@ -511,7 +544,7 @@ local function take(ui: any, model: any)
 		moved = true
 	end
 	if not model.open or model.tab ~= "chat" or (was and was.sel ~= model.sel) then
-		S.picker, S.cheer, S.context = nil, nil, nil
+		S.picker, S.cheer, S.context, S.tagging, S.untagged = nil, nil, nil, nil, nil
 	end
 	if not model.open or model.tab ~= "routines" or (was and was.sel ~= model.sel) then
 		S.routine, S.sure = nil, nil
@@ -556,8 +589,8 @@ local function take(ui: any, model: any)
 	end
 end
 
-local SCREEN = { "md", "history", "cards", "chat", "crew", "picker", "composer", "pages" }
-local to_load = { "shots", "parts" }
+local SCREEN = { "md", "history", "cards", "chat", "crew", "picker", "tagger", "composer", "pages" }
+local to_load = { "shots", "tags", "parts" }
 local screen = false -- SCREEN is loaded, or in `to_load`
 local paged = false -- so is the settings' module
 local late: { any } = {} -- models that came meanwhile: each may carry what no later one repeats
@@ -571,7 +604,8 @@ local function load(ui: any)
 		if #to_load == 0 then
 			shots, parts = require("shots"), require("parts")
 			if screen then
-				history, chat, picker, composer, pages = require("history"), require("chat"), require("picker"), require("composer"), require("pages")
+				history, chat, picker, tagger = require("history"), require("chat"), require("picker"), require("tagger")
+				composer, pages = require("composer"), require("pages")
 			end
 			if paged then
 				prefs = require("prefs")

@@ -3,13 +3,15 @@
 -- more than prose are drawn by Tern's own Markdown view instead (window.luau's `native`); this draws the rest,
 -- since that view takes no text that still grows and Tern allows 64 of them at once.
 local kit = tern.kit
+local parts = require("parts")
+local tags = require("tags")
 
 local md = {}
 
-local MARKS = "[`*%[]"
+local MARKS = "[`*%[@]"
 
--- One line of prose into `node`, as spans only where it has marks.
-local function inline(parent: any, key: any, tag: string, class: string, text: string): any
+-- One line of prose into `node`, as spans only where it has marks. A bot called in it is a chip.
+local function inline(S: any, parent: any, key: any, tag: string, class: string, text: string): any
 	if not string.find(text, MARKS) then
 		return kit.el(parent, key, tag, { class = class, text = text })
 	end
@@ -29,7 +31,18 @@ local function inline(parent: any, key: any, tag: string, class: string, text: s
 		end
 		local cls: string?, body: string?, to: number? = nil, nil, nil
 		local rest = string.sub(text, from, from + 1)
-		if string.sub(rest, 1, 1) == "`" then
+		if string.sub(rest, 1, 1) == "@" then
+			local name, last = tags.at(text, from, parts.known(S))
+			if name then
+				span(nil, string.sub(text, plain, from - 1))
+				n += 1
+				parts.tag(S, node, n, name)
+				at, plain = last + 1, last + 1
+			else
+				at = last + 1
+			end
+			continue
+		elseif string.sub(rest, 1, 1) == "`" then
 			local _, e, s = string.find(text, "^`([^`]+)`", from)
 			cls, body, to = "code", s, e
 		elseif rest == "**" then
@@ -70,7 +83,7 @@ local function rule(line: string?): boolean
 end
 
 -- The table whose head is `lines[at]`, in the markup of Tern's Markdown view. Returns its last line.
-local function grid(parent: any, key: string, lines: { string }, at: number): number
+local function grid(S: any, parent: any, key: string, lines: { string }, at: number): number
 	local sides = {}
 	for c, cell in cells(lines[at + 1]) do
 		local left, right = string.sub(cell, 1, 1) == ":", string.sub(cell, -1) == ":"
@@ -81,7 +94,7 @@ local function grid(parent: any, key: string, lines: { string }, at: number): nu
 		local tr = kit.el(into, k, "tr", {})
 		local texts = cells(line)
 		for c, side in sides do
-			inline(tr, c, tag, side, texts[c] or "")
+			inline(S, tr, c, tag, side, texts[c] or "")
 		end
 	end
 	row(kit.el(tbl, "h", "thead", {}), "r", "th", lines[at])
@@ -94,7 +107,7 @@ local function grid(parent: any, key: string, lines: { string }, at: number): nu
 	return last
 end
 
-function md.render(parent: any, text: string)
+function md.render(S: any, parent: any, text: string)
 	local n = 0
 	local lines: { string } = {}
 	for line in string.gmatch(text .. "\n", "(.-)\r?\n") do
@@ -109,7 +122,7 @@ function md.render(parent: any, text: string)
 	end
 	local function flush()
 		if #prose > 0 then
-			inline(parent, key(), "div", "p", table.concat(prose, "\n"))
+			inline(S, parent, key(), "div", "p", table.concat(prose, "\n"))
 			table.clear(prose)
 		end
 	end
@@ -138,18 +151,18 @@ function md.render(parent: any, text: string)
 			flush()
 		elseif title then
 			flush()
-			inline(parent, key(), "div", if #hashes <= 2 then "h big" else "h", title)
+			inline(S, parent, key(), "div", if #hashes <= 2 then "h big" else "h", title)
 		elseif item then
 			flush()
 			local row = kit.el(parent, key(), "div", { class = if #indent >= 2 then "li in" else "li" })
 			kit.el(row, "m", "span", { class = "m", text = if string.match(bullet, "%d") then bullet else "•" })
-			inline(row, "t", "span", "t", item)
+			inline(S, row, "t", "span", "t", item)
 		elseif quote then
 			flush()
-			inline(parent, key(), "div", "q", quote)
+			inline(S, parent, key(), "div", "q", quote)
 		elseif string.find(line, "|", 1, true) and rule(lines[at + 1]) then
 			flush()
-			done = grid(parent, key(), lines, at)
+			done = grid(S, parent, key(), lines, at)
 		else
 			table.insert(prose, line)
 		end

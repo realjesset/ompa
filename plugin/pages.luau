@@ -1,5 +1,5 @@
 --!strict
--- The Character and Routines tabs and the New bot dialog. The SOUL.md being edited and the dialog's
+-- The Character (or Members) and Routines tabs, and the dialog for a new bot or group. The SOUL.md being edited and the dialog's
 -- fields live here until Save or Create sends them.
 local kit = tern.kit
 local parts = require("parts")
@@ -75,24 +75,46 @@ local function soul(S: any, page: any, bot: any)
 	end
 end
 
--- A group has no SOUL.md: its members answer in their own voices.
+-- A group has no SOUL.md: its members answer in their own voices. Below them, who could join.
 local function members(S: any, page: any, bot: any)
 	local model = S.model
 	local box = kit.el(page, "members", "div", { class = "bots-measure bots-members" })
-	kit.el(box, "note", "div", { class = "bots-note", text = "A group has no character of its own. Each member answers in its own voice." })
-	for _, id in bot.members or {} do
+	kit.el(box, "note", "div", { class = "bots-note", text = (if bot.topic and bot.topic ~= "" then bot.topic .. ". " else "")
+		.. "Each member answers in its own voice, and remembers the group in its own chat." })
+	local function row(id: string, joined: boolean)
 		local b = model.bots[id]
-		local row = kit.button(box, "r-" .. id, {
+		local line = kit.el(box, "m-" .. id, "div", { class = "bots-member" })
+		local open = kit.button(line, "r", {
 			class = "bots-row", ["aria-label"] = "Open " .. b.name .. "'s character",
 			on = { click = function(ui)
 				S.send(ui, "character", id)
 			end },
 		})
-		parts.avatar(row, "av", b.name, "md", false, b.status)
-		local txt = kit.el(row, "txt", "span", { class = "bots-row-txt" })
+		parts.avatar(open, "av", b.name, "md", nil, b.status)
+		local txt = kit.el(open, "txt", "span", { class = "bots-row-txt" })
 		kit.el(txt, "n", "span", { class = "bots-row-name", text = b.name })
 		kit.el(txt, "r", "span", { class = "bots-row-last", text = parts.meta(model, b) })
-		parts.glyph(row, "go", "chev-r")
+		if bot.live and not (joined and #bot.members == 1) then
+			parts.button(line, "act", if joined then "Remove" else "Add", if joined then "quiet sm" else "sm", function(ui)
+				S.send(ui, "member", id)
+			end)
+		end
+	end
+	for _, id in bot.members or {} do
+		row(id, true)
+	end
+	local others = {}
+	for _, id in if bot.live then model.order else {} do
+		local b = model.bots[id]
+		if b.live and not b.group and not table.find(bot.members, id) then
+			table.insert(others, id)
+		end
+	end
+	if #others > 0 then
+		kit.el(box, "more", "div", { class = "bots-side-label", text = "Not in this group" })
+		for _, id in others do
+			row(id, false)
+		end
 	end
 end
 
@@ -302,11 +324,19 @@ function pages.routines(S: any, col: any, bot: any)
 	end
 end
 
--- New bot -----------------------------------------------------------------------------------------------------------
+-- New bot or group --------------------------------------------------------------------------------------------------
 
 -- The form as the JSON object `create` takes.
-local function payload(f: any): string
+local function payload(S: any, f: any): string
+	local members = {}
+	for _, id in S.model.order do
+		if f.members[id] then
+			table.insert(members, quoted(id))
+		end
+	end
 	return "{" .. table.concat({
+		'"kind":' .. quoted(f.kind),
+		'"members":[' .. table.concat(members, ",") .. "]",
 		'"name":' .. quoted(f.name),
 		'"job":' .. quoted(f.job),
 		'"voice":' .. quoted(f.voice),
@@ -324,7 +354,7 @@ function pages.dialog(S: any, shell: any)
 	local model = S.model
 	local f = S.form
 	local function create(ui)
-		S.send(ui, "create", payload(f))
+		S.send(ui, "create", payload(S, f))
 	end
 	local function cancel(ui)
 		S.send(ui, "cancel", "")
@@ -341,10 +371,15 @@ function pages.dialog(S: any, shell: any)
 			end,
 		},
 	})
-	local card = kit.el(scrim, "card", "div", { class = "bots-dialog", role = "dialog", ["aria-label"] = "New bot" })
+	local card = kit.el(scrim, "card", "div", { class = "bots-dialog", role = "dialog", ["aria-label"] = if f.kind == "group" then "New group" else "New bot" })
 	local head = kit.el(card, "head", "div", { class = "bots-dialog-head" })
 	parts.glyph(head, "i", "users")
-	kit.el(head, "t", "span", { text = "New bot" })
+	kit.el(head, "t", "span", { class = "bots-grow", text = if f.kind == "group" then "New group" else "New bot" })
+	kit.segmented(head, "kind", { class = "bots-tabs", ["aria-label"] = "What to add" }, { { id = "bot", label = "Bot" }, { id = "group", label = "Group" } }, f.kind, function(ui, id)
+		f.kind = id
+		S.redraw(ui)
+		S.grab(ui, pages.NAME)
+	end)
 
 	local function field(key: string, label: string, hint: string?, err: string?): (any, () -> ())
 		local box = kit.el(card, "f-" .. key, "label", { class = "bots-field" })
@@ -375,7 +410,37 @@ function pages.dialog(S: any, shell: any)
 		})
 		foot()
 	end
-	text("name", "Name", "Patch", nil, model.form.error)
+	local function foot_of(label: string)
+		local foot = kit.el(card, "foot", "div", { class = "bots-dialog-foot" })
+		parts.button(foot, "cancel", "Cancel", "quiet", cancel, nil, { "esc" })
+		parts.button(foot, "create", label, "accent", create, nil, { "⏎" })
+	end
+	text("name", "Name", if f.kind == "group" then "Launch room" else "Patch", nil, model.form.error)
+	if f.kind == "group" then
+		text("job", "What it is for", "Get the launch out", "Every member is told.")
+		local pick, done = field("members", "Members", "You are in it too. Write to all of them, or call one with @.")
+		local list = kit.el(pick, "list", "div", { class = "bots-pick-list", role = "group", ["aria-label"] = "Members" })
+		for _, id in model.order do
+			local b = model.bots[id]
+			if b.live and not b.group then
+				local on = f.members[id] == true
+				local row = kit.button(list, id, { class = if on then "bots-pick-row on" else "bots-pick-row", role = "checkbox", ["aria-checked"] = if on then "true" else "false", ["aria-label"] = b.name,
+					on = { click = function(ui)
+						f.members[id] = if on then nil else true
+						S.redraw(ui)
+					end } })
+				parts.avatar(row, "av", b.name, "xs")
+				kit.el(row, "n", "span", { class = "strong", text = b.name })
+				kit.el(row, "r", "span", { class = "bots-tags-about", text = b.role })
+				if on then
+					parts.glyph(row, "ok", "check", "bots-ico bots-mode-check")
+				end
+			end
+		end
+		done()
+		foot_of("Create group")
+		return
+	end
 	text("job", "Its one job", "Fix bugs and add tests", "One job per bot works best.")
 	text("voice", "Voice", "Terse. Cause first, then the fix.", "How it talks to you. Starts its SOUL.md; edit it later under Character.")
 
@@ -415,16 +480,14 @@ function pages.dialog(S: any, shell: any)
 	end)
 	afoot()
 
-	local foot = kit.el(card, "foot", "div", { class = "bots-dialog-foot" })
-	parts.button(foot, "cancel", "Cancel", "quiet", cancel, nil, { "esc" })
-	parts.button(foot, "create", "Create bot", "accent", create, nil, { "⏎" })
+	foot_of("Create bot")
 end
 
 -- What an opened dialog starts with.
 function pages.blank(model: any): any
 	local chosen = model.settings
 	local model_id = if chosen.bot_model ~= "" then chosen.bot_model else model.default_model or (if model.models[1] then model.models[1].id else "")
-	return { name = "", job = "", voice = "", model = model_id, access = chosen.bot_access, mode = chosen.bot_mode }
+	return { kind = "bot", members = {}, name = "", job = "", voice = "", model = model_id, access = chosen.bot_access, mode = chosen.bot_mode }
 end
 
 return pages

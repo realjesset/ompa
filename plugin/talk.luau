@@ -24,6 +24,11 @@ end
 -- Hears of every change to a bot's conversation.
 talk.touched = function(_id: string) end
 
+-- The messages of a chat that something open elsewhere still writes to, as { { i } }.
+talk.pins = function(_id: string): { any }
+	return {}
+end
+
 function talk.touch(bot: any, i: number)
 	talk.touched(bot.id)
 	if bot.live then
@@ -50,7 +55,7 @@ function talk.rest(bot: any)
 		return
 	end
 	local keep = talk.tail(bot.n)
-	for _, list in { bot.asks, bot.questions } do
+	for _, list in { bot.asks, bot.questions, talk.pins(bot.id) } do
 		for _, open in list do
 			keep = math.min(keep, page_start(open.i))
 		end

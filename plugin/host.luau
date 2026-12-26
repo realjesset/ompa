@@ -4,6 +4,7 @@
 --   desk.luau     the window they show in        phone.luau    their chats in Tern's phone app
 --   agent.luau    a bot's omp process            workers.luau  the agents it runs in Tern tabs
 --   routines.luau work on a schedule             store.luau    what outlives a restart, in SQLite (db.luau)
+--   post.luau     what bots say to each other, and groups       tags.luau  how they are called in text
 --   talk.luau     a conversation, loaded a page at a time
 --   steps.luau    how tool calls read            images.luau   pictures in the composer
 --   models.luau   omp's models                   souls.luau    each bot's SOUL.md
@@ -22,6 +23,8 @@ local models = require("./models")
 local agent = require("./agent")
 local workers = require("./workers")
 local routines = require("./routines")
+local post = require("./post")
+local tags = require("./tags")
 local desk = require("./desk")
 local phone = require("./phone")
 
@@ -93,9 +96,9 @@ local function settle(bot: any, ask: any)
 	touch(bot, ask.i)
 end
 
--- Whether the bot waits for the user: an approval, or a question it asked.
+-- Whether the bot waits for the user: an approval, or a question it asked. In a group: somebody wrote @you.
 local function needs_you(bot: any): boolean
-	return #bot.asks > 0 or #bot.questions > 0
+	return #bot.asks > 0 or #bot.questions > 0 or bot.wants == true
 end
 
 -- The window posts it, and only while Tern is in the background.
@@ -141,7 +144,8 @@ local function summaries(): any
 	local out = {}
 	for id, b in state.bots do
 		local m = models.find(b.model)
-		out[id] = { name = b.name, role = b.role, group = b.group, members = b.members, model = m.id, model_label = m.label, model_short = m.short,
+		out[id] = { tag = if b.live then tags.of(b.name) else nil, stuck = if b.live and b.group then post.stuck(id) else nil, topic = b.topic,
+			name = b.name, role = b.role, group = b.group, members = b.members, model = m.id, model_label = m.label, model_short = m.short,
 			effort = b.effort, access = b.access, status = b.status, unread = b.unread, last = b.last, time = b.time, day = b.day,
 			working = b.working, ctx = b.ctx, live = b.live, asking = needs_you(b), questions = #b.questions,
 			workers = if b.crew then b.crew.rows() else {}, mode = b.mode, count = b.n }
@@ -223,6 +227,14 @@ local function seen()
 	end
 end
 
+-- The user is in the group somebody wrote @you in.
+local function heard(bot: any)
+	if bot.wants then
+		bot.wants = nil
+		refresh(bot)
+	end
+end
+
 -- Covers the terminals with the selected bot's screen.
 local function enter(): boolean
 	if state.open then
@@ -231,6 +243,7 @@ local function enter(): boolean
 	state.on, state.open = true, true
 	selected().unread = nil
 	seen()
+	heard(selected())
 	return true
 end
 
@@ -270,6 +283,9 @@ local function show(id: string, tab: string): boolean
 	state.sel, state.tab, state.editing, state.soul = id, tab, false, {}
 	selected().unread = nil
 	seen()
+	if state.open then
+		heard(selected())
+	end
 	if tab == "soul" and not selected().group then
 		load_soul()
 	end
@@ -348,6 +364,10 @@ local function start(id: string): any
 	local mode = bot.mode or "tabs"
 
 	local function writing(): number
+		local job = post.captured(bot)
+		if job then
+			return post.line(job)
+		end
 		if not reply then
 			reply = push(bot, { from = id, time = now(), text = "" })
 		end
@@ -361,8 +381,11 @@ local function start(id: string): any
 	-- The message a new step goes under. omp starts a message for every round of calls; rounds without a word
 	-- between them are one run of steps here.
 	local function step_home(): number
+		if post.captured(bot) then
+			return writing()
+		end
 		local last = bot.log[bot.n]
-		if not reply and last and last.from == id and last.tools then
+		if not reply and last and last.from == id and last.tools and not last.event then
 			reply = bot.n
 		end
 		local i = writing()
@@ -375,9 +398,13 @@ local function start(id: string): any
 	local began: { [number]: number } = {} -- [message] = when its first step started
 	local tools = table.clone(workers.tools(mode, bot.access))
 	table.move(routines.tools(), 1, #routines.tools(), #tools + 1, tools)
+	local own = post.tools(bot.access)
+	table.move(own, 1, #own, #tools + 1, tools)
 	local approval = table.clone(workers.approval(mode, bot.access))
-	for name, how in routines.approval do
-		approval[name] = how
+	for _, more in { routines.approval, post.approval(bot.access) } do
+		for name, how in more do
+			approval[name] = how
+		end
 	end
 	local function add_tool(key: string, tool: any): any
 		local i = step_home()
@@ -400,6 +427,7 @@ local function start(id: string): any
 		tools = tools,
 		approval = approval,
 		window = desk.key() or "",
+		team = post.roster(id),
 	}, {
 		busy = function(working)
 			if working then
@@ -410,10 +438,11 @@ local function start(id: string): any
 				end
 			elseif bot.working then
 				bot.working = nil
-				if not watched(id) then
+				local job = post.captured(bot) -- then nothing here was said to the user
+				if not job and not watched(id) then
 					bot.unread = (bot.unread or 0) + 1
 				end
-				if settings.get("tell_done") and not needs_you(bot) and not bot.routine then
+				if settings.get("tell_done") and not job and not needs_you(bot) and not bot.routine then
 					notify(bot, bot.name .. " is done")
 				end
 				end_routine(bot)
@@ -421,17 +450,47 @@ local function start(id: string): any
 			refresh(bot)
 			publish_soon()
 		end,
+		rested = function()
+			post.rested(id)
+			publish_soon()
+		end,
 		message = function()
 			reply = nil
+			if bot.turn then
+				bot.turn.fresh = true
+			end
 		end,
 		text = function(delta)
+			local job = post.captured(bot)
+			if job and not job.i then
+				return -- a turn in a group: only its last words count, and whether there are any shows at the end
+			end
 			local i = writing()
-			bot.log[i].text ..= delta
-			bot.log[i].open = true
+			local m = bot.log[i]
+			-- A job's line holds the bot's latest message, not all of them.
+			m.text = if job and bot.turn.fresh then delta else m.text .. delta
+			if job then
+				bot.turn.fresh = false
+			end
+			m.open = true
 			touch(bot, i)
 			publish_soon()
 		end,
 		ended = function(text, err)
+			local job = post.captured(bot)
+			if bot.turn then
+				bot.turn.said = if text ~= "" then text else bot.turn.said
+				bot.turn.failed = err
+			end
+			if job then
+				if text ~= "" and job.i then
+					local m = bot.log[job.i]
+					m.text, m.open = text, nil
+					touch(bot, job.i)
+				end
+				publish_soon()
+				return
+			end
 			if text ~= "" then
 				local i = writing()
 				bot.log[i].text, bot.log[i].open = text, nil
@@ -445,6 +504,9 @@ local function start(id: string): any
 			publish_soon()
 		end,
 		tool = function(call, name, args)
+			if post.quiet(name, bot.access) then
+				return
+			end
 			local c = add_tool(call, steps.describe(bot, name, args))
 			c.command, c.jobs = steps.whole(bot, name, args), steps.jobs(name, args)
 			publish_soon()
@@ -458,6 +520,9 @@ local function start(id: string): any
 				end
 			end
 			local text, failed = routines.call(name, id, args or {})
+			if not text then
+				text, failed = post.call(name, id, args or {})
+			end
 			if text then
 				answer(text, failed)
 			else
@@ -536,6 +601,10 @@ local function start(id: string): any
 			refresh(bot)
 			say(if why then "**I stopped.** Send a message to start me again; I'll go on from here.\n\n```\n" .. why .. "\n```" else NO_OMP)
 			end_routine(bot)
+			if bot.turn then
+				bot.turn.failed = if why then "its omp stopped" else "omp isn't installed on this Mac"
+			end
+			post.rested(id)
 			publish_soon()
 		end,
 	})
@@ -543,6 +612,7 @@ end
 
 -- Gives the bot a message, starting it when it isn't running. What the chat shows of it is the caller's.
 local function deliver(id: string, bot: any, prompt: string, content: any?)
+	post.own(id)
 	bot.working = bot.working or (if bot.agent then BUSY[bot.n % #BUSY + 1] else WAKING)
 	local ok, err = pcall(function()
 		bot.agent = bot.agent or start(id)
@@ -552,15 +622,22 @@ local function deliver(id: string, bot: any, prompt: string, content: any?)
 		bot.working, bot.failed = nil, true
 		push(bot, { from = id, time = now(), text = "**I couldn't start omp.**\n\n```\n" .. tostring(err) .. "\n```" })
 		end_routine(bot)
+		bot.turn.failed = "its omp did not start"
+		post.rested(id)
 	end
 	refresh(bot)
 end
 
 local function send_live(id: string, bot: any, text: string, shown: any, content: any, prompt: string)
+	headline(bot, if text == "" then "Image" else one_line(text, 80))
+	if bot.group then
+		post.say(id, text, shown, content, prompt)
+		return
+	end
 	close_questions(bot)
 	push(bot, { from = "you", time = now(), text = text, images = shown })
-	headline(bot, if text == "" then "Image" else one_line(text, 80))
-	deliver(id, bot, prompt, content)
+	post.user(id)
+	deliver(id, bot, prompt .. post.note(id, text), content)
 end
 
 -- An answer picked on a question's card.
@@ -574,7 +651,7 @@ local function answer_question(id: string, qid: string, text: string): boolean
 			touch(bot, o.i)
 			headline(bot, one_line(text, 80))
 			bot.crew.answered(o.question.id)
-			deliver(id, bot, "The user answered your question " .. o.question.id .. ' ("' .. o.question.text .. '"): ' .. text)
+			post.answered(id, "The user answered your question " .. o.question.id .. ' ("' .. o.question.text .. '"): ' .. text, o.question.job)
 			return true
 		end
 	end
@@ -593,11 +670,13 @@ local function crew_for(id: string, bot: any, saved: any): any
 			push(bot, { from = id, time = now(), text = e.text, event = e.kind, worker = e.worker, pane = e.pane })
 			publish_soon()
 		end,
-		tell = function(text)
-			deliver(id, bot, text)
+		tell = function(text, worker)
+			post.news(id, text, worker)
 			publish_soon()
 		end,
 		ask = function(question)
+			local job = post.captured(bot)
+			question.job = job and job.id
 			local i = push(bot, { from = id, time = now(), text = "", question = question })
 			table.insert(bot.questions, { i = i, question = question })
 			headline(bot, one_line(question.text, 80))
@@ -639,8 +718,8 @@ end
 -- Gives a bot's record what only the running plugin keeps. `log` has the messages from `first` on.
 local function adopt(id: string, bot: any, log: any, first: number, crew: any)
 	bot.id, bot.log, bot.first = id, log, first
-	bot.dirty, bot.asks, bot.questions = {}, {}, {}
-	if bot.live then
+	bot.dirty, bot.asks, bot.questions, bot.inbox = {}, {}, {}, {}
+	if bot.live and not bot.group then
 		bot.crew = crew_for(id, bot, crew)
 	end
 	refresh(bot)
@@ -651,6 +730,11 @@ end
 local function add_live(id: string, bot: any)
 	bot.live, bot.session, bot.n = true, uuid(), 0
 	adopt(id, bot, {}, 1, nil)
+end
+
+-- A group's id and its bots'. It has a chat and members, and no omp of its own.
+local function add_room(id: string, name: string, members: { string }, topic: string)
+	adopt(id, { live = true, group = true, name = name, role = "Group", topic = topic, members = members, room = post.new_room(), n = 0, last = "New group", time = "", ctx = 0 }, {}, 1, nil)
 end
 
 -- What is saved, for store.luau: every real bot under `bot:<id>`, and their order.
@@ -668,13 +752,17 @@ local function snapshot(): any
 			for _, o in b.questions do
 				table.insert(asked, o.i)
 			end
-			out["bot:" .. id] = { name = b.name, role = b.role, model = b.model, effort = b.effort, access = b.access, mode = b.mode,
+			local job = post.captured(b)
+			out["bot:" .. id] = { group = b.group, members = b.members, topic = b.topic, room = b.room, wants = b.wants,
+				name = b.name, role = b.role, model = b.model, effort = b.effort, access = b.access, mode = b.mode,
 				session = b.session, last = b.last, time = b.time, day = b.day, ctx = b.ctx, unread = b.unread, n = b.n,
-				questions = asked, crew = b.crew.saved(), working = b.working ~= nil }
+				-- A job that is cut off is taken up again by itself (post.resume).
+				questions = asked, crew = if b.crew then b.crew.saved() else nil, working = b.working ~= nil and not b.group and job == nil }
 		end
 	end
 	out.order = order
 	out.routines = routines.saved()
+	out.post = post.saved()
 	out.settings = settings.saved()
 	if #models.catalog.models > 0 then
 		out.models = models.catalog
@@ -749,7 +837,7 @@ local function catch_up()
 		sync_phone()
 		desk.run(function()
 			for id, bot in table.clone(state.bots) do
-				if bot.live and not bot.crew.caught_up(hands, bot.cut == true) and bot.cut then
+				if bot.crew and not bot.crew.caught_up(hands, bot.cut == true) and bot.cut then
 					say_cut(id, bot)
 				end
 				bot.cut = nil
@@ -762,7 +850,7 @@ end
 local function list_models()
 	models.refresh(function()
 		for _, bot in state.bots do
-			if bot.live and not bot.model then
+			if bot.live and not bot.group and not bot.model then
 				bot.model = models.catalog.default
 			end
 		end
@@ -822,9 +910,11 @@ local function begin()
 		end
 	end
 	phone.all()
+	post.resume()
 	routines.begin({
 		free = function(id)
-			return state.bots[id] ~= nil and not state.bots[id].working
+			local bot = state.bots[id]
+			return bot ~= nil and not bot.working and not bot.turn
 		end,
 		run = run_routine,
 		changed = publish_soon,
@@ -840,6 +930,7 @@ local function restore(saved: any)
 	end
 	settings.load(saved.settings)
 	routines.load(saved.routines)
+	post.load(saved.post)
 	local ids = saved.order or {}
 	local function step(k: number)
 		local id = ids[k]
@@ -852,6 +943,9 @@ local function restore(saved: any)
 		for _, i in r.questions do
 			first = math.min(first, i)
 		end
+		for _, pin in post.pins(id) do
+			first = math.min(first, pin.i)
+		end
 		store.page(id, first, r.n, function(messages)
 			if not messages then
 				state.why = "Couldn't read " .. r.name .. "'s messages."
@@ -861,6 +955,10 @@ local function restore(saved: any)
 			local crew, asked = r.crew, r.questions
 			r.cut = if r.working then true else nil
 			r.crew, r.questions, r.working, r.live = nil, nil, nil, true
+			if r.group then
+				r.members = table.move(r.members, 1, #r.members, 1, tern.json.array())
+				r.room.queue = table.move(r.room.queue, 1, #r.room.queue, 1, tern.json.array())
+			end
 			adopt(id, r, messages, first, crew)
 			for i, m in messages do
 				rested(r, i, m)
@@ -999,7 +1097,7 @@ end
 local function save_routine(value: string): boolean
 	local f = tern.json.decode(value)
 	local bot = selected()
-	if not bot.live then
+	if not bot.live or bot.group then
 		return false
 	end
 	local r, why = routines.save(f.id, state.sel, f.what, f.when)
@@ -1021,21 +1119,57 @@ local function next_id(): string
 	return id
 end
 
-local function create(value: string): boolean
-	local f = tern.json.decode(value)
-	local name, job, voice = trim(f.name), trim(f.job), trim(f.voice)
-	if name == "" then
-		state.form = { error = "Give the bot a name" }
-		return true
+-- A new bot of the user's, or one a bot was allowed to add. Returns its id, or nil and why not.
+local function make_bot(f: any): (string?, string?)
+	local why = post.refuse_name(f.name)
+	if why then
+		return nil, why
 	end
+	local access = if table.find(data.access, f.access) then f.access else settings.get("bot_access")
 	local id = next_id()
-	local err = souls.ensure(id, souls.starter(name, job, voice, f.access))
+	local err = souls.ensure(id, souls.starter(f.name, f.job, f.voice, access))
 	if err then
 		desk.toast("error", "No SOUL.md", err)
 	end
-	add_live(id, { name = name, role = if job == "" then "New bot" else job, model = if f.model == "" then models.catalog.default else f.model,
-		effort = settings.get("bot_effort"), access = f.access, mode = known_mode(f.mode) or "tabs", last = "Ready", time = "", ctx = 0 })
-	table.insert(state.order, 1, id)
+	local model = f.model or settings.get("bot_model")
+	add_live(id, { name = f.name, role = if f.job == "" then "New bot" else f.job, model = if model == "" then models.catalog.default else model,
+		effort = settings.get("bot_effort"), access = access, mode = known_mode(f.mode) or settings.get("bot_mode"), last = "Ready", time = "", ctx = 0 })
+	table.insert(state.order, id)
+	return id, nil
+end
+
+local function make_room(name: string, members: { string }, topic: string): string
+	local n = 0
+	local id: string
+	repeat
+		n += 1
+		id = "room-" .. n
+	until not state.bots[id]
+	add_room(id, name, table.move(members, 1, #members, 1, tern.json.array()), topic)
+	table.insert(state.order, id)
+	return id
+end
+
+-- The dialog's Create, as pages.luau sends it.
+local function create(value: string): boolean
+	local f = tern.json.decode(value)
+	f.name, f.job, f.voice = trim(f.name), trim(f.job), trim(f.voice)
+	local id: string?, why: string? = nil, nil
+	if f.name == "" then
+		why = if f.kind == "group" then "Give the group a name" else "Give the bot a name"
+	elseif f.kind == "group" then
+		why = post.refuse_name(f.name)
+		if not why and #f.members == 0 then
+			why = "Pick at least one bot"
+		end
+		id = if why then nil else make_room(f.name, f.members, f.job)
+	else
+		id, why = make_bot(f)
+	end
+	if not id then
+		state.form = { error = why }
+		return true
+	end
 	state.form, state.peek = nil, false
 	state.created += 1
 	return show(id, "chat")
@@ -1045,18 +1179,18 @@ end
 local function restart(bot: any)
 	if not bot.agent then
 		return
-	elseif bot.working or needs_you(bot) then
+	elseif bot.working or bot.turn or needs_you(bot) then
 		desk.toast("info", "Saved", "It applies the next time " .. bot.name .. " starts.")
 		return
 	end
 	bot.agent.stop()
-	bot.agent = nil
+	bot.agent, bot.turn = nil, nil
 	bot.crew.reset()
 end
 
 local function set_mode(value: string): boolean
 	local bot, mode = selected(), known_mode(value)
-	if not bot.live or not mode or mode == bot.mode then
+	if not bot.live or bot.group or not mode or mode == bot.mode then
 		return false
 	end
 	bot.mode = mode
@@ -1083,7 +1217,7 @@ end
 local function set_access(value: string): boolean
 	local id, access = string.match(value, "^([^\n]+)\n(.*)$")
 	local bot = if id then state.bots[id] else nil
-	if not bot or not bot.live or bot.access == access or not table.find(data.access, access) then
+	if not bot or not bot.live or bot.group or bot.access == access or not table.find(data.access, access) then
 		return false
 	end
 	bot.access = access
@@ -1092,7 +1226,7 @@ local function set_access(value: string): boolean
 end
 
 -- Ends a bot's process and forgets its conversation. Its workers' tabs are the user's and stay.
-local function wipe(bot: any)
+local function wipe(bot: any, gone: boolean)
 	if bot.agent then
 		bot.agent.stop()
 		bot.agent = nil
@@ -1100,8 +1234,11 @@ local function wipe(bot: any)
 	for _, o in bot.questions do
 		bot.crew.answered(o.question.id)
 	end
-	bot.crew.reset()
+	if bot.crew then
+		bot.crew.reset()
+	end
 	bot.asks, bot.questions, bot.working, bot.cut, bot.routine = {}, {}, nil, nil, nil
+	post.forget(bot.id, gone)
 	store.drop(bot.id)
 end
 
@@ -1110,9 +1247,11 @@ local function clear_chat(id: string): boolean
 	if not bot or not bot.live then
 		return false
 	end
-	wipe(bot)
-	agent.forget(id, bot.session)
-	bot.session = uuid()
+	wipe(bot, false)
+	if bot.session then
+		agent.forget(id, bot.session)
+		bot.session = uuid()
+	end
 	bot.log, bot.dirty, bot.n, bot.first, bot.lo, bot.near = {}, {}, 0, 1, nil, nil
 	bot.last, bot.time, bot.day, bot.unread, bot.ctx = "Ready", "", nil, nil, 0
 	refresh(bot)
@@ -1121,10 +1260,14 @@ end
 
 local function delete_bot(id: string): boolean
 	local bot = state.bots[id]
-	if not bot or not bot.live or #state.order == 1 then
+	local left = 0
+	for _, other in state.bots do
+		left += if other ~= bot and not other.group then 1 else 0
+	end
+	if not bot or not bot.live or left == 0 then
 		return false
 	end
-	wipe(bot)
+	wipe(bot, true)
 	refresh(bot)
 	state.bots[id] = nil
 	table.remove(state.order, table.find(state.order, id) :: number)
@@ -1146,6 +1289,18 @@ local function visit(id: string?): boolean
 	state.prefs = nil
 	local moved = show(id, "chat")
 	return enter() or moved
+end
+
+local function stop(id: string)
+	local bot = state.bots[id]
+	if bot and bot.group and bot.live then
+		post.stop_room(id, stop)
+	elseif bot and bot.agent then
+		if bot.turn then
+			bot.turn.stopped = true
+		end
+		bot.agent.abort()
+	end
 end
 
 local handlers: { [string]: (value: string) -> boolean } = {
@@ -1195,6 +1350,9 @@ local handlers: { [string]: (value: string) -> boolean } = {
 	end,
 	model = function(id)
 		local bot = selected()
+		if bot.group then
+			return false
+		end
 		bot.model = id
 		if bot.agent then
 			bot.agent.model(id, bot.effort)
@@ -1242,10 +1400,12 @@ local handlers: { [string]: (value: string) -> boolean } = {
 		return answer(selected(), false, at)
 	end,
 	stop = function()
-		if selected().agent then
-			selected().agent.abort()
-		end
-		return false
+		stop(state.sel)
+		return true
+	end,
+	-- "<bot id>": in or out of the selected group.
+	member = function(id)
+		return post.member(state.sel, id)
 	end,
 	attach = function(how)
 		return images.attach(selected(), how, desk.toast, publish)
@@ -1385,7 +1545,15 @@ phone.start({
 		if not bot or not bot.live then
 			return false
 		end
-		bot.label = models.find(bot.model).short
+		if bot.group then
+			local names = {}
+			for _, member in bot.members do
+				table.insert(names, state.bots[member].name)
+			end
+			bot.label = table.concat(names, ", ")
+		else
+			bot.label = models.find(bot.model).short
+		end
 		return bot
 	end,
 	send = function(id, text)
@@ -1403,9 +1571,9 @@ phone.start({
 		end
 	end,
 	stop = function(id)
-		local bot = state.bots[id]
-		if bot and bot.agent and bot.working then
-			bot.agent.abort()
+		if state.bots[id] and state.bots[id].working then
+			stop(id)
+			publish()
 		end
 	end,
 	older = function(id, from, done)
@@ -1414,6 +1582,31 @@ phone.start({
 	enter = function()
 		return settings.get("enter")
 	end,
+	stuck = post.stuck,
+})
+
+post.start({
+	bots = function()
+		return state.bots
+	end,
+	order = function()
+		return state.order
+	end,
+	prompt = function(id, text, pictures)
+		deliver(id, state.bots[id], text, pictures)
+	end,
+	headline = headline,
+	refresh = refresh,
+	changed = publish_soon,
+	watched = watched,
+	news = function(room)
+		if settings.get("tell_done") and not needs_you(room) then
+			notify(room, room.name .. " is done")
+		end
+	end,
+	make_bot = make_bot,
+	make_room = make_room,
+	one_line = one_line,
 })
 
 tern.timer(0, load)

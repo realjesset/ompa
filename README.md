@@ -64,6 +64,21 @@ tern plugin remove ompa                                         # keeps your dat
 
 A bot splits a job into tasks and shows you all of them on one card. Allow it once and each task starts in a Tern tab of its own. You can open any tab, watch, and type. When a worker stops, the bot reads the result, checks it, and sends it back if it isn't right. It settles technical questions itself; the ones about your product, money or access come to you as buttons.
 
+### Works as a team
+
+![Foreman adds two bots, asks one about a file, and both fix it in a group](site/media/teamwork.gif)
+
+<sub>A real run on a small demo project, sped up.</sub>
+
+- **Add bots by asking.** "I need a bot that fixes bugs and one that reviews security" shows one card with all of them. Allow it once and they are on the team. Or press **+**.
+- **Bring one in with <kbd>@</kbd>.** Type `@` in a chat, pick a bot, and say what you want to know. The bot you are talking to writes to it in its own words and goes on with the answer.
+- **See what they said, if you want to.** The exchange is one small tag in both chats, "Foreman messaged Security Review". Click it to read the message, the steps and the answer.
+- **Groups.** Press **+** and choose **Group**, or let a bot open one when several have to work something out; you approve it. You see only what they say there. What they do stays in their own chats, folded. Write to everyone, call one with `@`, or let them hand work to each other the same way. `@you` means they need you.
+
+A bot does one thing at a time: a message from another bot waits until it is free, and yours always goes first. An answer that needs a worker, another bot or a decision of yours is sent once that is done. No bot can say yes for you: a step that needs your OK still does, whoever asked for it.
+
+After 10 messages in a row between bots they stop until you say something. Change the number, or turn it all off, in the settings under **Teamwork**.
+
 ### Works on a schedule
 
 ![The Routines tab: four routines with their times and last runs](site/media/routines.png)
@@ -82,7 +97,7 @@ Bots live in Tern's background service, not in its window. Close the window or q
 
 <sub>The chat at phone size, drawn by Tern on a Mac, with made-up messages.</sub>
 
-Every bot also has an ordinary Tern chat, in a session named **ompa**. Pair [Tern's phone app](https://stencil.so/tern) with your Mac (**Connect from mobile…** in the command palette), open that session, and each bot is a tab: write to it, allow or deny what it wants to do, answer its questions, stop it. Tern's own notifications tell you when a bot waits. Characters, routines and settings stay on the Mac, though a bot adds a routine if you ask it to.
+Every bot also has an ordinary Tern chat, in a session named **ompa**. Pair [Tern's phone app](https://stencil.so/tern) with your Mac (**Connect from mobile…** in the command palette), open that session, and each bot and group is a tab: write to it, allow or deny what it wants to do, answer its questions, stop it. Tern's own notifications tell you when a bot waits. Characters, routines and settings stay on the Mac, though a bot adds a routine, another bot or a group if you ask it to.
 
 On the Mac you can leave that session alone: opening it takes you to the bot's own screen. Turn it off in ompa's settings, under **Chat**.
 
@@ -109,7 +124,8 @@ Each bot has a `SOUL.md`: who it is, how it talks, what it avoids. Edit it under
 | Key | Does |
 | --- | --- |
 | <kbd>⌘</kbd><kbd>⌥</kbd><kbd>B</kbd> | Show or hide the team |
-| <kbd>⌃</kbd><kbd>N</kbd> | New bot |
+| <kbd>⌃</kbd><kbd>N</kbd> | New bot or group |
+| <kbd>@</kbd> | In a message: bring in a bot. <kbd>↑</kbd> <kbd>↓</kbd> choose, <kbd>⏎</kbd> or <kbd>⇥</kbd> take it |
 | <kbd>⌃</kbd><kbd>L</kbd> | Show or hide the list beside a chat |
 | <kbd>⌘</kbd><kbd>↑</kbd> / <kbd>⌘</kbd><kbd>↓</kbd> | The message you sent before or after |
 | <kbd>⏎</kbd> | Send. In an empty message: allow the step that waits |
@@ -143,7 +159,9 @@ Each bot has a `SOUL.md`: who it is, how it talks, what it avoids. Edit it under
 | Workers | Most at once, for each bot | 12 |
 | | Reuse open sessions | on |
 | | Model and thinking | omp's defaults |
-| Your bots | Permissions, clear chat, delete bot | |
+| Teamwork | Bots may message each other | on |
+| | Messages in a row before you have to say something | 10 |
+| Your bots | Permissions, clear chat, delete a bot or group | |
 | About | Version, update command, data folder, restore defaults | |
 
 A dot marks what you changed, with **Reset** beside it.
@@ -168,7 +186,7 @@ Chats, settings and characters stay on your Mac, in Tern's data folder for the p
 
 | | |
 | --- | --- |
-| `bots.db` | Chats, routines and settings (SQLite) |
+| `bots.db` | Chats, groups, routines and settings (SQLite) |
 | `souls/<bot>/SOUL.md` | Characters |
 | `agents/<bot>/` | omp's own session files and the briefs given to workers |
 | `images/` | Pasted pictures, deleted after a day |
@@ -195,7 +213,10 @@ Anything else: [open an issue](https://github.com/realjesset/ompa/issues) with w
 - The phone shows the chats, not characters, routines or settings.
 - Tern has no hidden sessions: **ompa** still appears in its session list on the Mac.
 - Bots can start work in tabs only while a Tern window is open.
+- In a group, a step that needs your OK shows in the chat of the bot that wants it. The group says who waits and takes you there.
+- Every turn of a bot in a group or an exchange is a model request of its own. A message to a whole group asks each member once.
 - Each running bot and each worker is an omp process of a few hundred MB.
+- Tern stops a panel whose update takes over 50 ms, which can happen on a badly overloaded Mac. Press **Reload** there, then **Show my bots**: the bots kept working, and only unsent text is gone.
 
 ## Working on ompa
 
@@ -213,6 +234,8 @@ plugin/            what gets installed, nothing else
   host.luau        the controller, in Tern's daemon: owns the team, runs the bots
   window.luau      the window half: shows the panel, opens tabs for workers
   desk.luau        the line between the two
+  post.luau        messages between bots, groups, and the tools for both
+  tags.luau        how `@` names are read
   routines.luau    the schedule, and the tools a bot uses to change it
   phone.luau       the chats the phone app shows
   agent.luau       a bot's omp process (omp --mode rpc)
@@ -221,7 +244,7 @@ plugin/            what gets installed, nothing else
   settings.luau    the settings and their defaults
   guide.md         what every bot is told about its job
   souls/           the characters bots start with
-  panel.luau       the screens; chat, cards, composer, picker, pages and prefs draw the parts
+  panel.luau       the screens; chat, cards, composer, tagger, picker, pages and prefs draw the parts
   ompa.css         all styles, on Tern's own colors
 site/              ompa.dev, a static page, and the pictures used here
 ```

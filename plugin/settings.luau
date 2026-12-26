@@ -28,9 +28,12 @@ settings.defaults = {
 	reuse = true,
 	worker_model = "", -- "" is omp's default
 	worker_effort = "", -- "" is omp's default
+	-- Teamwork
+	talk = true, -- bots may message each other and use groups
+	hops = 10, -- how often in a row before the user has to say something
 } :: { [string]: any }
 
-local RANGES: { [string]: { number } } = { steps = { 1, 12 }, most = { 1, 12 } }
+local RANGES: { [string]: { number } } = { steps = { 1, 12 }, most = { 1, 12 }, hops = { 1, 30 } }
 
 local function ids(list: { any }): { [string]: boolean }
 	local out = {}

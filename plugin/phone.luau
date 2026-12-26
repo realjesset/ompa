@@ -18,6 +18,7 @@ export type Hooks = {
 	reply: (id: string, question: string, text: string) -> (),
 	stop: (id: string) -> (),
 	older: (id: string, from: number, done: () -> ()) -> (), -- brings messages from `from` on into memory
+	stuck: (id: string) -> { any }, -- members of a group that wait for the user in their own chat
 	enter: () -> boolean, -- Enter in an empty message allows the step that waits
 }
 
@@ -67,7 +68,7 @@ end
 
 -- Tern picks a tool's icon by its name, and knows omp's tools only.
 local LIKE: { [string]: string } = { workers = "bash", worker_start = "bash", worker_read = "read", worker_reply = "edit", worker_done = "todo",
-	ask_user = "task", routine_add = "todo", routine_list = "todo", routine_remove = "todo" }
+	ask_user = "task", bots = "read", bot_create = "task", group_create = "task", bot_message = "edit", group_post = "edit", routine_add = "todo", routine_list = "todo", routine_remove = "todo" }
 
 local function tool(i: number, j: number, t: any): any
 	local asks = t.status == "ask"
@@ -109,8 +110,27 @@ local function picture(b: Block, m: any, k: number): any
 end
 
 -- `follows`: the message before it is the same author's, in the same minute.
+-- What bots said to each other: a card to unfold. A step in it that waits for you shows under it.
+local function mail(i: number, m: any): any
+	local body = {}
+	if m.ask ~= "" then
+		table.insert(body, ui.node("md", { key = "ask", text = "**" .. m.a .. "**\n\n" .. m.ask }))
+	end
+	table.insert(body, ui.node("md", { key = "answer", text = "**" .. m.b .. "**\n\n" .. (if m.text ~= "" then m.text elseif m.state == "failed" then "No answer" else "No answer yet") }))
+	local title = if m.room then m.b .. (if m.state == "working" then " is at work in " else " worked in ") .. m.a else m.a .. " messaged " .. m.b
+	local out = { ui.node("card", { key = "card", icon = "message", head = title, collapsible = true, collapsed = true }, body) }
+	for j, t in m.tools or {} do
+		if t.status == "ask" then
+			table.insert(out, tool(i, j, t))
+		end
+	end
+	return ui.node("col", { key = "m" .. i, chatPart = "note", gap = "sm" }, out)
+end
+
 local function message(b: Block, bot: any, i: number, m: any, follows: boolean): any
-	if m.event then
+	if m.event == "mail" then
+		return mail(i, m)
+	elseif m.event then
 		return ui.node("text", { key = "m" .. i, chatPart = "note", spans = { ui.span(m.text, "muted") } })
 	elseif m.from == "you" then
 		local body = {}
@@ -132,7 +152,7 @@ local function message(b: Block, bot: any, i: number, m: any, follows: boolean):
 	for j, t in m.tools or {} do
 		table.insert(body, tool(i, j, t))
 	end
-	return ui.node("message", { key = "m" .. i, chatPart = "reply", author = bot.name, time = m.time, continued = follows }, body)
+	return ui.node("message", { key = "m" .. i, chatPart = "reply", author = m.by or bot.name, time = m.time, continued = follows }, body)
 end
 
 local function view(b: Block): any
@@ -154,14 +174,15 @@ local function view(b: Block): any
 		end
 	end
 	if bot.n == 0 then
-		table.insert(rows, ui.node("card", { key = "welcome", chatPart = "welcome", title = bot.name }, {
-			ui.node("md", { text = bot.role .. ". Say what you want done." }),
+		table.insert(rows, ui.node("card", { key = "welcome", chatPart = "welcome", head = bot.name }, {
+			ui.node("md", { text = if bot.group then "Write to all of them, or call one with @." else bot.role .. ". Say what you want done." }),
 		}))
 	end
 	local dock = {}
+	local stuck = hooks.stuck(b.id)[1]
 	if bot.working then
 		table.insert(dock, ui.node("row", { key = "working", chatPart = "working", gap = "sm" }, {
-			ui.node("spinner", { key = "s", style = "starburst", label = bot.working .. "…" }),
+			ui.node("spinner", { key = "s", style = "starburst", label = if stuck then stuck.name .. " needs your OK in its own chat" else bot.working .. "…" }),
 			ui.node("button", { key = "stop", text = "Stop", size = "sm", variant = "quiet", actions = { click = "stop" } }),
 		}))
 	end
@@ -183,13 +204,16 @@ local function report(b: Block)
 		return
 	end
 	local ask, asked = bot.asks[1], bot.questions[1]
+	local stuck = hooks.stuck(b.id)[1]
 	local state, kind, msg = "idle", nil, nil
 	if ask then
 		state, kind, msg = "blocked", "permission", ask.tool.title .. (if ask.tool.target ~= "" then ": " .. ask.tool.target else "")
 	elseif asked then
 		state, kind, msg = "blocked", "question", asked.question.text
+	elseif bot.wants then
+		state, kind, msg = "blocked", "question", bot.last
 	elseif bot.working then
-		state, msg = "working", bot.working
+		state, msg = "working", if stuck then stuck.name .. " needs your OK in its own chat" else bot.working
 	end
 	local said = state .. "\n" .. (kind or "") .. "\n" .. (msg or "")
 	if said ~= b.said then

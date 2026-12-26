@@ -31,12 +31,15 @@ local function message(S: any, L: any, list: any, i: number, m: any, before: any
 	-- An event line ends the run of messages before it: what follows names its author again.
 	local continued = before ~= nil and not before.event and before.from == m.from and before.time == m.time
 	local enter = if fresh then " new" else ""
-	if m.event then
+	if m.event == "mail" then
+		cards.mail(S, list, L, i, m, enter)
+		return
+	elseif m.event then
 		cards.event(S, list, i, m, enter)
 		return
 	end
-	if mine and not bot.group then
-		-- Your side of a one-to-one chat: a bubble at the right.
+	if mine and (bot.live or not bot.group) then
+		-- Your side of the chat: a bubble at the right.
 		local row = kit.el(list, "m" .. i, "div", { class = "bots-msg mine" .. enter })
 		if m.images then
 			local tray = kit.el(row, "images", "div", { class = "bots-shots" })
@@ -47,13 +50,13 @@ local function message(S: any, L: any, list: any, i: number, m: any, before: any
 			end
 		end
 		if m.text ~= "" then
-			parts.sent_text(row, "text", "bots-bubble", m)
+			parts.sent_text(S, row, "text", "bots-bubble", m)
 		end
 		kit.el(row, "time", "div", { class = "bots-msg-time", text = m.time })
 		return
 	end
 	local author = if mine then nil else model.bots[m.from]
-	local name = if author then author.name else "You"
+	local name = if mine then "You" elseif author then author.name else m.by or "A bot"
 	local row = kit.el(list, "m" .. i, "div", { class = (if continued then "bots-msg cont" else "bots-msg") .. enter })
 	local gutter = kit.el(row, "gutter", "div", { class = "bots-msg-gutter" })
 	local body = kit.el(row, "body", "div", { class = "bots-msg-body" })
@@ -71,11 +74,11 @@ local function message(S: any, L: any, list: any, i: number, m: any, before: any
 		end
 	end
 	if mine then
-		parts.sent_text(body, "text", "bots-msg-plain", m)
+		parts.sent_text(S, body, "text", "bots-msg-plain", m)
 	elseif L.native[i] then
 		kit.el(body, "native", "div", { class = "bots-md", embed = { kind = "native", value = model.sel .. "-m" .. i } })
 	elseif m.text ~= "" then
-		md.render(kit.el(body, "text", "div", { class = "bots-prose" }), m.text)
+		md.render(S, kit.el(body, "text", "div", { class = "bots-prose" }), m.text)
 	end
 	if m.question then
 		cards.question(S, body, m.question)
@@ -219,7 +222,7 @@ local function transcript(S: any, col: any, bot: any)
 			local box = kit.el(list, "g" .. g, "div", { class = "bots-group", ["--h"] = size })
 			local first = (g - 1) * history.GROUP + 1
 			local before = L.items[first - 1]
-			if not kit.memo(box, (L.rev[g] or 0) .. "." .. (L.look[g] or 0) .. (if S.cheer == sel then "c" else "") .. (if before then "b" else "") .. today) then
+			if not kit.memo(box, (L.rev[g] or 0) .. "." .. (L.look[g] or 0) .. (if S.cheer == sel then "c" else "") .. (if before then "b" else "") .. #S.model.order .. today) then
 				for i = first, math.min(first + history.GROUP - 1, L.n) do
 					local m = L.items[i]
 					if m then
@@ -240,6 +243,16 @@ local function transcript(S: any, col: any, bot: any)
 		parts.spinner(row, "spin")
 		kit.el(row, "what", "span", { class = "bots-shimmer", text = bot.working .. "…" })
 	end
+	-- A member of this group that can't go on without you: its steps are in its own chat.
+	for _, who in bot.stuck or {} do
+		local id = who.id
+		local row = kit.el(list, "stuck-" .. id, "div", { class = "bots-stuck" })
+		parts.avatar(row, "av", who.name, "xs", nil, "warning")
+		kit.el(row, "t", "span", { text = who.name .. " needs your OK for a step" })
+		parts.button(row, "open", "Look at it", "sm", function(ui)
+			S.send(ui, "open", id)
+		end)
+	end
 	if #L.marks > 1 then
 		rail(S, view, L)
 	end
@@ -254,8 +267,13 @@ end
 -- What a bot with no messages opens with.
 local function welcome(S: any, col: any, bot: any)
 	local box = kit.el(col, "welcome", "div", { class = "bots-welcome" })
-	parts.avatar(box, "av", bot.name, "xl", bot.group)
-	if bot.live and bot.mode == nil then
+	parts.avatar(box, "av", bot.name, "xl", parts.faces(S.model, bot))
+	if bot.live and bot.group then
+		kit.el(box, "t", "div", { class = "bots-welcome-title", text = bot.name })
+		kit.el(box, "d", "div", { class = "bots-welcome-text", text = (if bot.topic and bot.topic ~= "" then bot.topic .. ". " else "")
+			.. "Write to all of them, or call one with @. You see what they say here; what they do is in their own chats." })
+		return
+	elseif bot.live and bot.mode == nil then
 		kit.el(box, "t", "div", { class = "bots-welcome-title", text = "How should " .. bot.name .. " get work done?" })
 		parts.modes(S, box, "modes")
 		kit.el(box, "later", "div", { class = "bots-welcome-later", text = "You can change this later under Character." })
