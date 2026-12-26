@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 400" role="img" aria-labelledby="title description">
+  <title id="title">ompa — Prompt wink</title>
+  <desc id="description">A team of bots for your terminal</desc>
+  <defs>
+    <linearGradient id="ground" x2="1" y2=".4">
+      <stop stop-color="#103F40"/>
+      <stop offset="1" stop-color="#081920"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#ground)" d="M0 0h1280v400H0z"/>
+  <g transform="translate(139 46) scale(.59)">
+    <g fill="#16C59A">
+      <circle cx="256" cy="56" r="40"/>
+      <path d="M236 64h40v80h-40z"/>
+      <path d="M164 120h184q148 0 148 148v56q0 148-148 148H164Q16 472 16 324v-56q0-148 148-148Z"/>
+    </g>
+    <path fill="#08292E" d="M164 160h184q108 0 108 108v56q0 108-108 108H164Q56 432 56 324v-56q0-108 108-108Z"/>
+    <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+      <path stroke="#71FFCD" stroke-width="40" d="m136 208 72 48-72 48m152 0h80"/>
+      <path stroke="#71FFCD" stroke-width="30" d="M214 352q42 46 84 0"/>
+    </g>
+  </g>
+  <g transform="translate(504 81)" fill="#F1FFF9" fill-rule="evenodd" aria-label="ompa">
+    <path d="M65 0C24 0 0 25 0 65s24 65 65 65 65-25 65-65S106 0 65 0Zm0 30c21 0 32 13 32 35S86 100 65 100 33 87 33 65s11-35 32-35Z"/>
+    <path d="M146 112V18a16 16 0 0 1 32-1C186 6 198 0 214 0c17 0 30 7 37 20C261 7 274 0 292 0c29 0 43 19 43 51v61a16.5 16.5 0 0 1-33 0V55c0-17-7-25-21-25-15 0-24 11-24 28v54a16.5 16.5 0 0 1-33 0V55c0-17-7-25-21-25-15 0-24 11-24 28v54a16.5 16.5 0 0 1-33 0Z"/>
+    <path d="M355 159V65C355 25 379 0 420 0s65 25 65 65c0 39-23 65-58 65-17 0-30-6-39-16v45a16.5 16.5 0 0 1-33 0ZM420 30c-21 0-32 13-32 35s11 35 32 35 32-13 32-35-11-35-32-35Z"/>
+    <path d="M629 65v47a16 16 0 0 1-32 1c-9 11-23 17-40 17-35 0-58-26-58-65 0-40 24-65 65-65s65 25 65 65Zm-65-35c-21 0-32 13-32 35s11 35 32 35 32-13 32-35-11-35-32-35Z"/>
+  </g>
+  <text x="505" y="313" font-family="ui-sans-serif, system-ui, sans-serif" font-size="40" fill="#A0E8D4">A team of bots for your terminal</text>
+</svg>

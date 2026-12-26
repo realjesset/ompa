@@ -1,0 +1,908 @@
+/* Bots: a toolbar button and the screen it turns on. Both are window mounts in Tern's `sidebar.panel` slot.
+   Colors, radii and fonts are Tern's variables; buttons, badges, keycaps and tooltips are Tern's own classes. */
+
+/* The toolbar button --------------------------------------------------------------------------------------------- */
+
+/* Tern draws `sidebar.panel` mounts inside its sidebar.
+
+   Tabs along the top (`html.tabs-h`): Tern hides the sidebar, and the mounts with it. Show its box-less children
+   only, and pin the button directly left of the Files icon. The update pill changes width, so it moves left of the
+   tools and the tools keep a fixed distance from the right edge. */
+html.tabs-h #sidebar:has(> .plugin-mount[data-plugin='ompa']) { display: contents !important; visibility: visible !important; }
+html.tabs-h #tabbar .tb-tools { order: 2; margin-left: 40px !important; }
+html.tabs-h #tabbar #tn-ib-badge-bar { order: 3; }
+html.tabs-h .plugin-mount[data-plugin='ompa'][data-ui='toggle'] { position: fixed !important; top: 6px; right: 248px; width: 28px; height: 28px; z-index: 50; }
+
+/* Tabs down the side (`html.tabs-v`): the sidebar is Tern's own and stays as it is. The tab bar lies over the
+   sidebar's layer there, so the button can't sit in the toolbar: it is a row at the sidebar's foot, named. */
+html.tabs-v .plugin-mount[data-plugin='ompa'][data-ui='toggle'] { flex: none; padding: 2px 8px 6px; }
+html.tabs-v .plugin-mount[data-plugin='ompa'][data-ui='panel'] { flex: none; height: 0; }
+
+.plugin-mount[data-plugin='ompa'][data-ui='toggle'] {
+	.plugin-ui { display: block; }
+	/* The neighbouring `#tabbar .icon-btn`: 28px, 8px corners, meta ink, a wash on hover, the accent while on. */
+	.bots-toggle {
+		position: relative; width: 28px; height: 28px; padding: 0; border-radius: 8px; color: var(--t3);
+		display: flex; align-items: center; justify-content: center; gap: 8px;
+		font: 500 13px/18px var(--sans); text-align: left;
+		&:hover { color: var(--t1); background: var(--fill-2); }
+		&:active { background: var(--fill-3); }
+		&[aria-pressed='true'] { color: var(--accent-ink); background: var(--accent-tint); }
+		&[aria-pressed='true']:hover { background: var(--accent-tint-strong); }
+	}
+	.bots-ico { flex: none; display: grid; place-items: center; width: 15px; height: 15px; }
+	.bots-ico svg { width: 15px; height: 15px; }
+	.bots-lbl { display: none; }
+	.bots-toggle-dot {
+		position: absolute; top: 4px; right: 4px; width: 7px; height: 7px; border-radius: 50%;
+		background: var(--accent); box-shadow: 0 0 0 1.5px var(--bg-2);
+		&.wait { background: var(--warn); }
+		&.wait::after { content: ''; position: absolute; top: 0; right: 0; bottom: 0; left: 0; border-radius: 50%; background: var(--warn); animation: bots-ping 1.6s var(--out) 4 both; }
+	}
+}
+html.tabs-v .plugin-mount[data-plugin='ompa'][data-ui='toggle'] {
+	.bots-toggle { width: 100%; height: 30px; padding: 0 8px; justify-content: flex-start; color: var(--t2); }
+	.bots-lbl { display: block; flex: 1 1 0; min-width: 0; }
+	.bots-toggle-dot { top: 11px; right: 10px; }
+}
+
+/* The panel ------------------------------------------------------------------------------------------------------ */
+
+@keyframes bots-strip { to { transform: translateY(-140px); } }
+@keyframes bots-rise { from { opacity: 0; transform: translateY(10px); filter: blur(3px); } to { opacity: 1; transform: none; filter: blur(0); } }
+@keyframes bots-open { from { opacity: 0; transform: translateX(72px); } to { opacity: 1; transform: none; } }
+@keyframes bots-slide { from { transform: translateX(100%); } to { transform: none; } }
+@keyframes bots-slide-out { from { transform: none; } to { transform: translateX(100%); } }
+@keyframes bots-pop { from { opacity: 0; transform: translateY(12px) scale(0.95); } to { opacity: 1; transform: none; } }
+@keyframes bots-bump { from { transform: scale(0.6); } to { transform: none; } }
+@keyframes bots-ping { from { transform: scale(1); opacity: 0.8; } to { transform: scale(2.8); opacity: 0; } }
+@keyframes bots-attention { 50% { box-shadow: inset 0 0 0 1px var(--warn-ring), 0 0 26px -6px var(--warn); } }
+@keyframes bots-shine { from { background-position: 100% 0; } to { background-position: -100% 0; } }
+@keyframes bots-orbit {
+	from { background-image: conic-gradient(from 0deg, transparent 0 40%, var(--live) 58%, var(--accent) 74%, var(--ink-pen) 90%, transparent 100%); }
+	to { background-image: conic-gradient(from 360deg, transparent 0 40%, var(--live) 58%, var(--accent) 74%, var(--ink-pen) 90%, transparent 100%); }
+}
+@keyframes bots-blink { 0%, 93%, 100% { transform: none; } 96% { transform: scaleY(0.1); } }
+@keyframes bots-scan { 0%, 12%, 100% { transform: translateX(-2.2px); } 45%, 62% { transform: translateX(2.2px); } }
+@keyframes bots-peek { 0%, 100% { transform: none; } 50% { transform: scale(1.22); } }
+@keyframes bots-wag { 0%, 100% { transform: rotate(-9deg); } 50% { transform: rotate(9deg); } }
+@keyframes bots-float { 50% { transform: translateY(-6px); } }
+@keyframes bots-flame { 0%, 100% { transform: none; } 30% { transform: scale(0.96, 1.1); } 55% { transform: scale(1.04, 0.9); } 80% { transform: scale(0.98, 1.06); } }
+@keyframes bots-ember { from { transform: none; opacity: 1; } to { transform: scale(0.8, 1.14); opacity: 0.7; } }
+@keyframes bots-clock { from { -stencil-time: 0s; } to { -stencil-time: 60s; } }
+@keyframes bots-breathe { from { opacity: 0.45; } to { opacity: 1; } }
+@keyframes bots-burst { from { -stencil-time: 0s; } to { -stencil-time: 1s; } }
+
+/* omp's thinking glyph, and the color each level has. */
+.plugin-mount[data-plugin='ompa'] {
+	.lv-off { --lv: var(--t3); --fill: 0; }
+	.lv-minimal { --lv: var(--t2); --fill: 5.76; }
+	.lv-low { --lv: var(--data-4); --fill: 11.52; }
+	.lv-medium { --lv: var(--accent); --fill: 17.28; }
+	.lv-high { --lv: var(--warn); --fill: 23.04; }
+	.lv-xhigh { --lv: var(--bad); --fill: 28.8; }
+	.lv-max { --lv: var(--bad); --fill: 34.56; }
+	.bots-eff { flex: none; display: inline-grid; width: 16px; height: 16px; }
+	.bots-eff svg { width: 100%; height: 100%; overflow: visible; }
+	.bots-eff .lo { stop-color: var(--bad); }
+	.bots-eff .hi { stop-color: #ffc24a; }
+	.bots-eff :is(.track, .arc, .blaze) { fill: none; stroke-width: 2; }
+	.bots-eff .track { stroke: var(--l4); transition: opacity 0.3s var(--ease); }
+	.bots-eff .arc {
+		stroke: var(--lv); stroke-linecap: round; stroke-dasharray: var(--fill) 100;
+		transition: stroke-dasharray 0.45s var(--out), stroke 0.3s var(--ease), opacity 0.3s var(--ease);
+	}
+	.bots-eff.lv-off .arc { opacity: 0; }
+	.bots-eff .blaze { opacity: 0; transition: opacity 0.35s var(--ease); }
+	.bots-eff .crown { opacity: 0; transform: scale(0.7, 0.2); transform-origin: 8px 8px; transition: opacity 0.3s var(--ease), transform 0.5s var(--out); }
+	.bots-eff .ember { fill: #ffe08a; opacity: 0; transform: scale(0.3); transform-origin: 8px 11px; transition: opacity 0.3s var(--ease) 0.1s, transform 0.45s var(--out) 0.1s; }
+	.bots-eff.lv-max :is(.blaze, .crown, .ember) { opacity: 1; transform: none; }
+	.bots-eff.lv-max :is(.track, .arc) { opacity: 0; }
+	/* The composer's fire settles; the picker's burns while you look at it. */
+	.bots-eff.lv-max .crown { animation: bots-flame 1.4s var(--ease) 0.5s 3; }
+	.bots-eff.lv-max .ember { animation: bots-ember 0.9s var(--ease) 0.5s 4 alternate; }
+	.bots-lq-chip .bots-eff.lv-max :is(.crown, .ember) { animation-iteration-count: infinite; }
+}
+
+/* The panel is as see-through as Tern's panes, so the terminals under it must not show. Opacity keeps their layout,
+   and with it the programs' sizes. */
+html:has(.plugin-mount[data-plugin='ompa'] .bots.on) #panel > .tn-stage { opacity: 0; }
+
+/* The team list takes its room from the terminals, as Files does on the left. */
+html:has(.plugin-mount[data-plugin='ompa'] .bots-side:not(.out)) #panel > .tn-stage { margin-right: 288px !important; transition: opacity 0.2s var(--ease); }
+
+/* When Tern stops the panel for being too slow it draws its reason, Reload and Disable here, in the mount's own place:
+   under the terminal. A card over it instead. */
+.plugin-mount[data-plugin='ompa'][data-ui='panel'] .plugin-ui:has(.btn.sm.quiet):not(:has(.bots, .bots-side)) {
+	position: fixed; top: 52px; right: 16px; width: 300px; box-sizing: border-box; z-index: 60; padding: 14px 16px; border-radius: 14px;
+	color: var(--t2); font: 400 13px/19px var(--sans);
+	background: var(--pop-fill); backdrop-filter: var(--pop-filter); box-shadow: var(--pop-shadow);
+	&::before { content: 'The Bots panel stopped. Your bots are still running.'; display: block; margin-bottom: 4px; font-weight: 600; color: var(--t1); }
+	.btn { margin: 10px 8px 0 0; }
+}
+
+.plugin-mount[data-plugin='ompa'][data-ui='panel'] {
+	--bots-bg: var(--bg-3);
+	/* The stage starts after the side tabs' column (`--vt-room`, set only with tabs down the side). */
+	--bots-left: calc(var(--vt-room, 0px) * var(--tn-zoom, 1) + 1px);
+	--bots-side: 288px;
+	--bots-measure: 736px;
+
+	/* No bot open: no box, so no space, pointer or focus. */
+	.bots { display: none; }
+
+	/* A bot's screen, over the stage: a pane card in Tern's pane material. The team list lies on the window's own
+	   ground beside it, as Files does. */
+	.bots.on {
+		--bots-right: calc(var(--bots-side) + 1px);
+		position: fixed; top: var(--tn-bar, 40px); left: var(--bots-left); right: var(--bots-right); bottom: var(--tn-wg-height, 0px); z-index: 20;
+		display: flex; align-items: stretch;
+		color: var(--t1); font: 400 13px/18px var(--sans); outline: none; cursor: default;
+	}
+	.bots.on.noside { --bots-right: 1px; }
+
+	button { font: inherit; color: inherit; }
+	.dim { color: var(--t3); }
+	.strong { font-weight: 600; color: var(--t1); }
+	.mono { font-family: var(--mono); font-size: 12px; }
+	.bots-grow { flex: 1 1 0; min-width: 0; }
+	.bots-ico { display: inline-grid; place-items: center; flex: none; width: 16px; height: 16px; }
+	/* Provider logos carry their own inline size. */
+	.bots-ico svg, .sf-select-ic svg, .sf-select-chev svg { width: 100% !important; height: 100% !important; }
+	.bots-measure { width: 100%; max-width: var(--bots-measure); margin-left: auto; margin-right: auto; }
+	.bots-btn .bots-ico, .bots-btn .bots-ico svg { width: 14px; height: 14px; }
+	.badge.bots-badge { gap: 5px; flex: none; white-space: nowrap; }
+	.badge.bots-badge.warning { color: var(--warn-ink); background: var(--warn-tint); box-shadow: inset 0 0 0 1px var(--warn-border); }
+	.bots-badge-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--warn); }
+
+	/* Icon buttons, as Tern's `.icon-btn` at the toolbar's size. */
+	.bots-ib {
+		flex: none; width: 28px; height: 28px; padding: 0; border-radius: 8px; color: var(--t3);
+		display: grid; place-items: center;
+		transition: background 0.15s var(--ease), color 0.15s var(--ease);
+		&:hover { color: var(--t1); background: var(--fill-2); }
+		&:active { background: var(--fill-3); }
+	}
+
+	.bots-spin { flex: none; width: 14px; height: 14px; overflow: hidden; display: inline-block; color: var(--live-ink); }
+	.bots-spin-strip {
+		display: block; white-space: pre; text-align: center; font: 600 14px/14px var(--mono);
+		animation: bots-strip 1.2s steps(10) infinite;
+	}
+	.bots-shimmer {
+		color: transparent; background-image: linear-gradient(100deg, var(--t3) 40%, var(--t1) 50%, var(--t3) 60%);
+		background-size: 200% 100%; background-clip: text; animation: bots-shine 2s linear infinite;
+	}
+
+	/* The team slides in from the window's edge, as Files does from the other; a bot's screen comes from its side. */
+	.bots.on > .bots-main { animation: bots-open 420ms spring(420ms, 0.12) both; }
+	.bots-side { animation: bots-slide 320ms var(--out) both; }
+	.bots-side.out { animation: bots-slide-out 220ms var(--ease) both; pointer-events: none; }
+	.bots-side-list > .bots-row { animation: bots-rise 380ms var(--out) 160ms both; }
+	.bots-side-list > .bots-row:nth-child(3) { animation-delay: 210ms; }
+	.bots-side-list > .bots-row:nth-child(4) { animation-delay: 260ms; }
+	.bots-side-list > .bots-row:nth-child(n + 5) { animation-delay: 310ms; }
+
+	/* Avatars: a face in one of Tern's data hues, both picked by name. It blinks, looks around while it works and
+	   stares while it waits for you. */
+	.bots-face { width: 84%; height: 84%; display: grid; }
+	.bots-face svg { width: 100%; height: 100%; overflow: visible; }
+	.bots-face .eyes { transform-origin: 16px 17px; }
+	.bots-face .top { transform-origin: 16px 9.5px; transition: transform 0.4s spring(400ms, 0.5); }
+	.bots-face .mouth { transition: d 0.25s var(--ease); }
+	.bots-av { transition: transform 0.4s spring(400ms, 0.5); }
+	.bots-av.idle .eyes { animation: bots-blink 5.2s linear infinite; }
+	.bots-av.work .look { animation: bots-scan 1.9s ease-in-out infinite; }
+	.bots-av.work .top { animation: bots-wag 0.7s ease-in-out infinite; }
+	.bots-av.wait .eyes { animation: bots-peek 1.6s ease-in-out infinite; }
+	.bots-av.wait .mouth { d: path("M16 21.4Q17.2 22.6 16 23.8"); }
+	.bots-row:hover .bots-av { transform: rotate(-7deg) scale(1.08); }
+	.bots-row:hover .mouth, .bots-who:hover .mouth { d: path("M12.8 21.8Q16 25.4 19.2 21.8"); }
+	.bots-av.xl { animation: bots-float 3.6s ease-in-out infinite; }
+	.bots-av {
+		position: relative; flex: none; display: inline-grid; place-items: center;
+		width: 32px; height: 32px; border-radius: 9px; font: 600 12px/1 var(--sans); letter-spacing: 0.01em;
+		background: var(--fill-3); color: var(--t2);
+		&.sm { width: 28px; height: 28px; border-radius: 8px; font-size: 11px; }
+		&.lg { width: 40px; height: 40px; border-radius: 11px; font-size: 14px; }
+		&.xl { width: 56px; height: 56px; border-radius: 16px; font-size: 19px; }
+		&.xl .bots-ico, &.xl .bots-ico svg { width: 24px; height: 24px; }
+		&.group, &.you { border-radius: 50%; }
+		&.you { font-size: 10px; }
+		&.h1 { color: var(--data-1); }
+		&.h2 { color: var(--data-2); }
+		&.h3 { color: var(--data-3); }
+		&.h4 { color: var(--data-4); }
+		&.h5 { color: var(--data-5); }
+		&.h6 { color: var(--data-6); }
+		&.h7 { color: var(--data-7); }
+		&.h8 { color: var(--data-8); }
+		&.h9 { color: var(--data-9); }
+	}
+	.bots-dot {
+		position: absolute; right: -2px; bottom: -2px; width: 8px; height: 8px; border-radius: 50%;
+		background: var(--t4);
+		&.warning { background: var(--warn); }
+		&.pending { background: var(--live); }
+		&.success { background: var(--ok); }
+	}
+
+	/* The chat column -------------------------------------------------------------------------------------------- */
+
+	.bots-main {
+		flex: 1 1 0; min-width: 0; min-height: 0; display: flex; flex-direction: column; padding: 0 24px; overflow: hidden;
+		border-radius: var(--tn-card-r, 12px); background: var(--bots-bg); box-shadow: 0 0 0 1px light-dark(var(--l1), var(--l3));
+	}
+
+	.bots-head { flex: none; display: flex; align-items: center; gap: 20px; padding: 16px 0 12px; }
+	.bots-who { display: flex; align-items: center; gap: 12px; min-width: 0; }
+	.bots-who-txt { min-width: 0; display: flex; flex-direction: column; align-items: flex-start; }
+	.bots-name { margin: 0; font: 600 16px/22px var(--sans); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+	.bots-who-meta { color: var(--t3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+	.bots-head-tools { display: flex; align-items: center; gap: 2px; }
+	/* The header's own bot picker and New bot button stand in for the list while it is hidden. */
+	.bots-pick, .bots-head-new { display: none; }
+	.bots.noside .bots-name { display: none; }
+	.bots.noside .bots-pick { display: inline-flex; }
+	.bots.noside .bots-head-new { display: grid; }
+	.bots-pick {
+		align-items: center; gap: 4px; height: 22px; margin-left: -6px; padding: 0 4px 0 6px; border-radius: 6px;
+		font: 600 16px/22px var(--sans); max-width: 100%;
+		&:hover { background: var(--fill-2); }
+		.sf-select-v { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+		.sf-select-chev { display: inline-grid; place-items: center; width: 14px; height: 14px; color: var(--t3); }
+		.sf-select-chev svg { width: 14px; height: 14px; }
+	}
+
+	/* Chat, Character, Routines: a segmented control. */
+	.bots-tabs { flex: none; display: flex; padding: 2px; gap: 2px; border-radius: 9px; background: var(--fill-2); }
+	.bots-seg {
+		height: 24px; padding: 0 12px; border-radius: 7px; color: var(--t2); font-weight: 500; white-space: nowrap;
+		transition: background 0.15s var(--ease), color 0.15s var(--ease);
+		&:hover { color: var(--t1); }
+		&.on { color: var(--t1); background: var(--sel-bg, var(--bg-5)); box-shadow: var(--sel-shadow, 0 0 0 1px var(--l2)); }
+	}
+
+	/* The transcript scrolls under the header; the composer floats over its foot. */
+	.bots-view { position: relative; flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; margin: 0 -24px; }
+	.bots-log { flex: 1 1 0; min-height: 0; overflow-y: auto; padding: 0 24px; scrollbar-width: thin; }
+	/* Eight messages. Far from view Tern keeps only the box: the size it last had, or the guess in `--h`. */
+	.bots-group { content-visibility: auto; contain-intrinsic-height: auto calc(var(--h) * 1px); }
+	.bots-spacer { height: calc(var(--h) * 1px); }
+	.bots-sketch {
+		content-visibility: auto; box-sizing: border-box; height: calc(var(--h) * 1px); padding: 20px 0 0 40px; overflow: hidden;
+		color: var(--t3); font-size: 14px; line-height: 22px; white-space: pre-wrap;
+	}
+
+	/* omp's marks beside the scrollbar: a line for each message you sent, longer under the pointer. */
+	.bots-rail { position: absolute; top: 6px; right: 12px; bottom: 6px; width: 16px; z-index: 2; pointer-events: none; }
+	.bots-mark {
+		position: absolute; right: 0; top: calc(var(--at) * 100%); width: 16px; height: 7px; margin-top: -3px; padding: 0;
+		display: flex; align-items: center; justify-content: flex-end; pointer-events: auto; cursor: pointer;
+		&:hover { z-index: 1; }
+		&:hover .bots-mark-line { width: 16px; background: var(--t1); }
+		&.on .bots-mark-line { width: 12px; background: var(--accent); }
+		&:hover .bots-mark-tip { display: flex; }
+	}
+	.bots-mark-line { width: 8px; height: 2px; border-radius: 1px; background: var(--t4); transition: width 0.15s var(--out), background 0.15s var(--ease); }
+	.bots-mark-tip {
+		display: none; position: absolute; right: 24px; top: -10px; width: 280px; flex-direction: column; gap: 2px; padding: 8px 12px; border-radius: 10px;
+		text-align: left; pointer-events: none; background: var(--pop-fill); backdrop-filter: var(--pop-filter); box-shadow: var(--pop-shadow);
+		&.up { top: auto; bottom: -10px; }
+	}
+	.bots-mark-text { max-height: 54px; overflow: hidden; color: var(--t1); font-size: 13px; line-height: 18px; overflow-wrap: anywhere; }
+	.bots-mark-time { color: var(--t3); font-size: 12px; font-variant-numeric: tabular-nums; }
+	.bots-latest {
+		position: absolute; left: 50%; bottom: 12px; width: 32px; height: 32px; margin-left: -16px; padding: 0; border-radius: 50%; z-index: 2;
+		display: grid; place-items: center; color: var(--t2); background: var(--pop-fill); backdrop-filter: var(--pop-filter); box-shadow: var(--pop-shadow);
+		&:hover { color: var(--t1); }
+	}
+	.bots-log-list { display: flex; flex-direction: column; padding: 4px 0 28px; }
+	.bots-earlier { display: flex; justify-content: center; padding: 10px 0; color: var(--t3); }
+	.bots-day {
+		display: flex; align-items: center; gap: 12px; margin: 4px 0 8px; color: var(--t3); font-size: 12px;
+		&::before, &::after { content: ''; flex: 1; height: 1px; background: var(--l1); }
+	}
+
+	.bots-msg { display: flex; align-items: flex-start; gap: 12px; margin-top: 20px; font-size: 14px; line-height: 22px; }
+	.bots-msg.new { animation: bots-rise 420ms var(--out) both; }
+	.bots-msg.mine.new { animation: bots-pop 420ms spring(420ms, 0.3) both; transform-origin: 100% 100%; }
+	.bots-msg.cont { margin-top: 6px; }
+	.bots-msg-gutter { flex: none; width: 28px; }
+	.bots-msg-body { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+	.bots-msg-head { display: flex; align-items: baseline; gap: 8px; line-height: 20px; }
+	.bots-msg-name { font-weight: 600; }
+	.bots-msg-time, .bots-msg-via { color: var(--t3); font-size: 12px; font-variant-numeric: tabular-nums; }
+	.bots-msg-via::before { content: '· '; }
+	.bots-msg-plain { white-space: pre-wrap; overflow-wrap: anywhere; }
+	.bots-md { min-width: 0; }
+	.bots-prose {
+		min-width: 0; display: flex; flex-direction: column; gap: 8px; overflow-wrap: anywhere;
+		.p, .t, .q { white-space: pre-wrap; }
+		.h { font-weight: 600; }
+		.h.big { font-size: 16px; }
+		.b { font-weight: 600; }
+		.i { font-style: italic; }
+		.a { color: var(--accent-ink); }
+		.code { padding: 1px 5px; border-radius: 5px; background: var(--fill-2); font: 400 12.5px/18px var(--mono); }
+		.li { display: flex; gap: 8px; }
+		.li.in { margin-left: 20px; }
+		.li + .li { margin-top: -4px; }
+		.m { flex: none; min-width: 12px; color: var(--t3); font-variant-numeric: tabular-nums; }
+		.t { flex: 1 1 0; min-width: 0; }
+		.q { padding-left: 12px; box-shadow: inset 2px 0 0 var(--l3); color: var(--t2); }
+		.pre { padding: 10px 12px; border-radius: 8px; background: var(--fill-1, var(--fill-2)); font: 400 12.5px/19px var(--mono); white-space: pre-wrap; }
+	}
+	/* Tables as omp's chat has them, from Tern's own `.sf-md .md table`: hairlines, no box. */
+	.bots-msg :is(.bots-md, .bots-prose) {
+		.tbl { --tbl-bg: transparent; margin: 4px 0; border-radius: 0; box-shadow: none; background: none; overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; }
+		table { width: auto; font-size: 13px; line-height: 1.5; -stencil-table-break: 16em; -stencil-table-floor: min(14em, 45%); }
+		th, td { height: auto; padding: 5px 20px 5px 0; background: none; border-bottom: 1px solid var(--l1); overflow-wrap: break-word; vertical-align: top; }
+		th { border-bottom-color: var(--l3); font: 600 13px/1.5 var(--sans); color: var(--t2); }
+		td { font-variant-numeric: tabular-nums; }
+		tr:last-child td { border-bottom: 0; }
+		.right { text-align: right; }
+		.center { text-align: center; }
+	}
+	/* Your side of a one-to-one chat. */
+	.bots-msg.mine { flex-direction: column; align-items: flex-end; gap: 4px; }
+	.bots-bubble {
+		max-width: 80%; padding: 8px 14px; border-radius: var(--r-card); white-space: pre-wrap; overflow-wrap: anywhere;
+		/* omp's own wash for what you wrote. */
+		background: light-dark(rgb(from var(--ink-pen) r g b/5%), rgb(from var(--ink-pen) r g b/6%));
+		box-shadow: inset 0 0 0 1px light-dark(var(--l1), transparent); color: var(--omp-userMessageText, var(--t1));
+	}
+
+	/* A picture's number, omp's chip for it. */
+	.bots-img-n {
+		display: inline-flex; align-items: center; gap: 4px; color: var(--accent-ink); font-weight: 600; white-space: nowrap; vertical-align: bottom;
+		.bots-ico, .bots-ico svg { width: 14px; height: 14px; }
+	}
+
+	/* A long run of steps, folded: omp's work head. */
+	.bots-work {
+		display: flex; align-items: center; gap: 6px; width: 100%; min-height: 28px; padding: 0; border-radius: 7px; text-align: left; color: var(--t3); cursor: pointer;
+		transition: color 0.15s var(--ease);
+		.bots-ico, .bots-ico svg { width: 12px; height: 12px; }
+		.bots-ico { width: 16px; transform: rotate(-90deg); transition: transform 0.26s var(--out); }
+		&.open .bots-ico { transform: none; }
+		&:hover { color: var(--t1); }
+	}
+	.bots-work-n { font-variant-numeric: tabular-nums; }
+	.bots-work-all { margin-left: auto; padding: 2px 8px; border-radius: 6px; color: var(--t2); font-size: 12px; font-weight: 500; background: var(--fill-2); }
+	.bots-work:hover .bots-work-all { color: var(--t1); background: var(--fill-3); }
+
+	/* Tool calls: quiet one-line rows under the message that made them. */
+	.bots-tools { display: flex; flex-direction: column; gap: 2px; margin-top: 4px; }
+	.bots-tool { position: relative; font-size: 13px; line-height: 20px; }
+	/* A step you just allowed. */
+	.bots-sparks {
+		position: absolute; left: -52px; top: -46px; width: 120px; height: 120px; pointer-events: none; color: var(--ok);
+		-stencil-particles: particles(confetti, 7, 26, 1s, 150); animation: bots-burst 1s linear both;
+	}
+	.bots-tool-row { display: flex; align-items: center; gap: 8px; min-height: 28px; min-width: 0; }
+	.bots-tool-row > .bots-ico { color: var(--t3); }
+	.bots-tool-title { flex: none; font-weight: 600; }
+	.bots-tool-target {
+		flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+		font-family: var(--mono); font-size: 12px; color: var(--t2);
+		.cmd { color: var(--ok-ink); font-weight: 600; }
+	}
+	.bots-tool-tail { flex: 1 0 auto; display: flex; justify-content: flex-end; gap: 10px; color: var(--t3); font-size: 12px; white-space: nowrap; }
+	.bots-tool-meta { display: inline-flex; gap: 5px; font-family: var(--mono); }
+	.add { color: var(--ok-ink); }
+	.del { color: var(--bad-ink); }
+	.bots-tool.cancelled .bots-tool-title, .bots-tool.cancelled .bots-tool-target { color: var(--t3); text-decoration: line-through; }
+
+	/* The approval card: a card like any other, its icon and badge in the warning tone. */
+	.bots-ask {
+		margin-top: 4px; padding: 6px 8px 8px 12px; border-radius: var(--r-card); font-size: 13px; line-height: 20px;
+		background: var(--bg-4); box-shadow: inset 0 0 0 1px var(--l2);
+		animation: bots-attention 1.8s ease-in-out 0.6s 3;
+		.bots-tool-row > .bots-ico { color: var(--warn-ink); }
+		.bots-tool-target { flex: 1 1 0; }
+	}
+	.bots-ask-detail {
+		max-height: 200px; overflow-y: auto; margin-top: 4px; padding: 8px 10px; border-radius: 8px; background: var(--fill-2);
+		font: 400 12px/18px var(--mono); white-space: pre-wrap; overflow-wrap: anywhere;
+	}
+	.bots-ask-foot { display: flex; align-items: center; justify-content: space-between; margin-top: 6px; padding-top: 8px; box-shadow: inset 0 1px 0 var(--l1); }
+
+	/* The tasks one approval starts. */
+	.bots-jobs { max-height: 340px; overflow-y: auto; margin: 6px 0 0; padding: 0; list-style: none; scrollbar-width: thin; }
+	.bots-job { display: flex; gap: 10px; padding: 8px 4px 10px 0; & + & { box-shadow: inset 0 1px 0 var(--l1); } }
+	.bots-job-n {
+		flex: none; width: 20px; height: 20px; display: grid; place-items: center; border-radius: 6px;
+		background: var(--fill-2); color: var(--t2); font-size: 12px; font-variant-numeric: tabular-nums;
+	}
+	.bots-job-txt { flex: 1 1 0; min-width: 0; }
+	.bots-job-top { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+	.bots-job-t { flex: none; font-weight: 600; color: var(--t1); }
+	.bots-job-w { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--t3); font: 400 12px/18px var(--mono); }
+	.bots-job-d { margin-top: 2px; color: var(--t2); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; cursor: text; }
+
+	/* A question only you can answer. Answered, it folds to the question and what you said. */
+	.bots-q {
+		display: flex; flex-direction: column; gap: 6px; margin-top: 4px; padding: 10px 14px 12px; border-radius: var(--r-card); font-size: 13px; line-height: 20px;
+		background: var(--bg-4); box-shadow: inset 0 0 0 1px var(--l2);
+		animation: bots-attention 1.8s ease-in-out 0.6s 3;
+		&.done { gap: 2px; padding: 8px 14px; box-shadow: inset 0 0 0 1px var(--l1); animation: none; }
+	}
+	.bots-q-head { display: flex; align-items: center; gap: 8px; min-width: 0; color: var(--warn-ink); }
+	.bots-q-topic { flex: none; font-weight: 600; }
+	.bots-q-worker { flex: 1 1 0; min-width: 0; text-align: right; color: var(--t3); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+	.bots-q-text { font: 600 15px/22px var(--sans); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; cursor: text; }
+	.bots-q.done .bots-q-text { color: var(--t2); font: 400 13px/20px var(--sans); }
+	.bots-q-why { color: var(--t3); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; cursor: text; }
+	.bots-q-opts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
+	.bots-btn.bots-q-opt {
+		height: auto; min-height: 30px; max-width: 100%; padding: 5px 12px; text-align: left; white-space: normal;
+		.bots-lbl { min-width: 0; overflow-wrap: anywhere; }
+	}
+	.bots-q-best { flex: none; margin-left: 8px; font-size: 12px; font-weight: 400; opacity: 0.8; }
+	.bots-q-hint { color: var(--t3); font-size: 12px; }
+	.bots-q-answer {
+		display: flex; align-items: flex-start; gap: 6px; font-weight: 500; overflow-wrap: anywhere;
+		> .bots-ico { width: 14px; height: 20px; color: var(--ok-ink); }
+		> span:last-child { min-width: 0; }
+	}
+
+	/* What happened to a worker: one line, its glyph under the avatars. */
+	.bots-event {
+		display: flex; align-items: flex-start; gap: 12px; margin-top: 6px; padding: 2px 0; color: var(--t3); font-size: 13px; line-height: 20px;
+		> .bots-ico { width: 28px; height: 20px; }
+		> .bots-ico svg { width: 14px !important; height: 14px !important; }
+		&.question > .bots-ico { color: var(--accent-ink); }
+		&.done > .bots-ico { color: var(--ok-ink); }
+		&.failed > .bots-ico { color: var(--bad-ink); }
+		&.new { animation: bots-rise 420ms var(--out) both; }
+		> .bots-btn { flex: none; height: 20px; padding: 0 8px; font-size: 12px; }
+		> .bots-msg-time { flex: none; }
+	}
+	.bots-event-text { flex: 0 1 auto; min-width: 0; overflow-wrap: anywhere; }
+
+	.bots-working { display: flex; align-items: center; gap: 10px; margin: 20px 0 0 40px; color: var(--t3); font-size: 13px; }
+
+	/* An empty bot. */
+	.bots-welcome { flex: 1 1 0; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding-bottom: 6vh; }
+	.bots-welcome-title { margin-top: 12px; font: 600 18px/26px var(--sans); }
+	.bots-welcome-text { max-width: 52ch; text-align: center; color: var(--t3); font-size: 14px; line-height: 22px; }
+	.bots-ideas { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; width: 100%; max-width: 620px; margin-top: 20px; }
+	.bots-idea {
+		display: flex; align-items: flex-start; gap: 10px; padding: 12px 14px; border-radius: var(--r-card); text-align: left;
+		background: var(--bg-4); box-shadow: inset 0 0 0 1px var(--l1);
+		transition: background 0.15s var(--ease);
+		&:hover { background: var(--bg-5); }
+		&:active { background: var(--fill-3); }
+		> .bots-ico { margin-top: 2px; color: var(--t3); }
+	}
+	.bots-idea-txt { display: flex; flex-direction: column; min-width: 0; }
+	.bots-idea-t { font-weight: 500; }
+	.bots-idea-d { color: var(--t3); font-size: 12px; }
+	.bots-welcome-later { margin-top: 12px; color: var(--t3); font-size: 12px; }
+
+	/* How a bot gets work done: two cards, on an empty bot's screen and under Character. */
+	.bots-modes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; width: 100%; }
+	.bots-welcome > .bots-modes { max-width: 620px; margin-top: 20px; }
+	.bots-how { margin-top: 12px; }
+	.bots-how > .bots-modes { padding: 12px; }
+	.bots-mode {
+		display: flex; align-items: flex-start; gap: 12px; padding: 16px; border-radius: var(--r-card); text-align: left;
+		background: var(--bg-4); box-shadow: inset 0 0 0 1px var(--l1);
+		transition: background 0.15s var(--ease), box-shadow 0.15s var(--ease);
+		&:hover { background: var(--bg-5); }
+		&:active { background: var(--fill-3); }
+		&.on { box-shadow: inset 0 0 0 1px var(--accent-border); }
+		> .bots-ico, > .bots-ico svg { width: 20px; height: 20px; }
+		> .bots-ico { color: var(--t3); }
+		&.on > .bots-ico { color: var(--accent-ink); }
+	}
+	.bots-mode-txt { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+	.bots-mode-top { display: flex; align-items: center; gap: 8px; min-height: 20px; }
+	.bots-mode-t { font: 600 14px/20px var(--sans); }
+	.bots-mode-check { color: var(--accent-ink); }
+	.bots-mode-d { color: var(--t3); }
+
+	/* The composer: omp's floating card. A light runs around its edge while the bot works. -------------------------- */
+
+	.bots-dock { flex: none; padding: 0 0 20px; }
+
+	/* The tabs this bot is running: one row of cards over the composer, scrolling sideways when they don't fit. */
+	.bots-crew { min-width: 0; padding-bottom: 8px; animation: bots-rise 320ms var(--out) both; }
+	.bots-crew-head { padding: 6px 4px 6px 14px; color: var(--t3); font-size: 12px; font-variant-numeric: tabular-nums; }
+	.bots-crew-row { display: flex; gap: 8px; overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; }
+	.bots-crew-card {
+		position: relative; flex: 1 0 224px; min-width: 0; max-width: 364px; display: flex; align-items: flex-start; gap: 10px; padding: 8px 12px 8px 10px;
+		overflow: hidden; border-radius: 12px; text-align: left; font-size: 13px; line-height: 18px;
+		background: var(--bg-4); box-shadow: inset 0 0 0 1px var(--l1);
+		transition: background 0.15s var(--ease), box-shadow 0.15s var(--ease);
+		animation: bots-pop 360ms spring(360ms, 0.24) both;
+		&.asking { box-shadow: inset 0 0 0 1px var(--accent-border); }
+		&.you { box-shadow: inset 0 0 0 1px var(--warn-border); }
+	}
+	button.bots-crew-card:hover { background: var(--bg-5); }
+	button.bots-crew-card:active { background: var(--fill-3); }
+	button.bots-crew-card:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--accent-ring); }
+	/* A light passes over a card at work. */
+	.bots-crew-card.working::after {
+		content: ''; position: absolute; top: 0; right: 0; bottom: 0; left: 0; border-radius: 12px; pointer-events: none;
+		background-image: linear-gradient(100deg, transparent 40%, var(--fill-2) 50%, transparent 60%);
+		background-size: 200% 100%; animation: bots-shine 3.2s linear infinite;
+	}
+	.bots-crew-mark { flex: none; width: 16px; height: 18px; display: grid; place-items: center; }
+	.bots-crew-card.done .bots-crew-mark, .bots-crew-card.done .bots-crew-state { color: var(--ok-ink); }
+	.bots-crew-card.failed .bots-crew-mark, .bots-crew-card.failed .bots-crew-state { color: var(--bad-ink); }
+	.bots-crew-card.asking .bots-crew-state { color: var(--accent-ink); }
+	.bots-crew-card.you .bots-crew-state { color: var(--warn-ink); }
+	.bots-crew-dot { position: relative; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
+	.bots-crew-card.you .bots-crew-dot { background: var(--warn); }
+	.bots-crew-card.you .bots-crew-dot::after {
+		content: ''; position: absolute; top: 0; right: 0; bottom: 0; left: 0; border-radius: 50%; background: var(--warn);
+		animation: bots-ping 1.6s var(--out) 4 both;
+	}
+	.bots-crew-txt { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; }
+	.bots-crew-title { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+	.bots-crew-line { display: block; color: var(--t3); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+	/* The start time gives its place to the arrow under the pointer. */
+	.bots-crew-end { flex: none; display: grid; align-items: center; justify-items: end; height: 18px; color: var(--t3); }
+	.bots-crew-at, .bots-crew-go { grid-row: 1; grid-column: 1; transition: opacity 0.15s var(--ease); }
+	.bots-crew-at { font-size: 12px; font-variant-numeric: tabular-nums; }
+	.bots-crew-go { width: 14px; height: 14px; opacity: 0; color: var(--t1); }
+	button.bots-crew-card:hover .bots-crew-at, button.bots-crew-card:focus-visible .bots-crew-at { opacity: 0; }
+	button.bots-crew-card:hover .bots-crew-go, button.bots-crew-card:focus-visible .bots-crew-go { opacity: 1; }
+
+	/* Four workers or more: two columns of one-line cards, six rows before it scrolls. Only the marks move. */
+	.bots-crew-row.many {
+		display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: 30px; gap: 4px 8px;
+		max-height: 200px; overflow-x: hidden; overflow-y: auto;
+		.bots-crew-card { max-width: none; align-items: center; gap: 8px; padding: 0 10px 0 8px; border-radius: 8px; animation: none; }
+		.bots-crew-card.working::after { content: none; animation: none; }
+		.bots-crew-txt { flex-direction: row; align-items: center; gap: 8px; }
+		.bots-crew-title { flex: 0 1 auto; min-width: 0; }
+		.bots-crew-line { flex: none; max-width: 60%; }
+	}
+	.bots-crew-fold {
+		display: flex; flex-wrap: wrap; align-items: center; gap: 0 5px; width: 100%; min-height: 30px; padding: 4px 10px 4px 8px; border-radius: 8px;
+		text-align: left; color: var(--t3); font-size: 12px; font-variant-numeric: tabular-nums;
+		transition: color 0.15s var(--ease);
+		.bots-ico, .bots-ico svg { width: 12px; height: 12px; }
+		.bots-ico { width: 16px; transform: rotate(-90deg); transition: transform 0.26s var(--out); }
+		&.open .bots-ico { transform: none; }
+		&:hover { color: var(--t1); }
+	}
+	.bots-crew-sum {
+		white-space: nowrap;
+		&.you { color: var(--warn-ink); font-weight: 600; }
+		&.failed { color: var(--bad-ink); font-weight: 600; }
+		&.asking { color: var(--accent-ink); }
+		&.done { color: var(--ok-ink); }
+	}
+	.bots-crew-sum + .bots-crew-sum::before { content: '· '; color: var(--t3); font-weight: 400; }
+	.bots-crew-dots { display: flex; flex-wrap: wrap; gap: 5px; margin-left: auto; padding-left: 8px; }
+	.bots-crew-pip {
+		width: 7px; height: 7px; border-radius: 50%; background: var(--t4);
+		&.you { background: var(--warn); }
+		&.failed { background: var(--bad); }
+		&.asking { background: var(--accent); }
+		&.working { background: var(--live); }
+		&.done { background: var(--ok); }
+	}
+
+	.bots-composer {
+		position: relative; display: flex; flex-direction: column; padding: 10px 10px 10px 12px; border-radius: 22px;
+		background: var(--composer-face, var(--bg-4)); box-shadow: inset 0 0 0 1px var(--l2), 0 8px 24px -12px light-dark(rgb(0 0 0 / 18%), rgb(0 0 0 / 60%));
+		transition: box-shadow 0.15s var(--ease);
+		&:focus-within { box-shadow: inset 0 0 0 1px var(--l3), 0 8px 24px -12px light-dark(rgb(0 0 0 / 18%), rgb(0 0 0 / 60%)); }
+	}
+	.bots-composer.working::before, .bots-composer.working::after {
+		content: ''; position: absolute; top: -1px; right: -1px; bottom: -1px; left: -1px; padding: 1.5px; border-radius: 23px; pointer-events: none;
+		mask: linear-gradient(#000, #000) content-box exclude, linear-gradient(#000, #000);
+		animation: bots-orbit 2.8s linear infinite;
+	}
+	.bots-composer.working::before { padding: 4px; filter: blur(7px); opacity: 0.7; }
+	.bots-context { padding: 0 4px 8px 14px; color: var(--t3); font-size: 12px; animation: bots-rise 300ms var(--out) both; }
+	.bots-draft {
+		field-sizing: content; resize: none; width: 100%; min-height: 28px; max-height: 220px; padding: 4px 6px 8px 10px;
+		border: 0; outline: none; background: transparent; color: var(--t1); caret-color: var(--accent);
+		font: 400 15px/22px var(--sans);
+		&::placeholder { color: var(--t3); }
+	}
+	.bots-thumb { display: block; flex: none; overflow: hidden; border-radius: 10px; box-shadow: 0 0 0 1px var(--l2); }
+	.bots-thumb svg { display: block; }
+	.bots-shots { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; max-width: 80%; }
+	.bots-shot { position: relative; }
+	.bots-shot > .bots-img-n {
+		position: absolute; left: 6px; bottom: 6px; padding: 1px 6px 1px 4px; border-radius: 6px; color: white; font-size: 12px; line-height: 18px;
+		background: rgb(0 0 0 / 60%);
+	}
+	/* Pictures waiting to be sent: omp's cards. */
+	.bots-tray { display: flex; flex-wrap: wrap; gap: 8px; padding: 4px 6px 8px; }
+	.bots-tile {
+		position: relative; display: flex; align-items: center; gap: 10px; height: 52px; padding: 0 14px 0 6px; border-radius: 12px;
+		background: var(--fill-1, var(--fill-2)); box-shadow: inset 0 0 0 1px var(--l2); animation: bots-pop 300ms spring(300ms, 0.3) both;
+	}
+	.bots-tile-pic { width: 40px; height: 40px; display: grid; place-items: center; overflow: hidden; border-radius: 8px; background: var(--fill-2); }
+	.bots-tile-pic .bots-thumb { border-radius: 0; box-shadow: none; }
+	.bots-tile-txt { display: flex; flex-direction: column; font-size: 13px; line-height: 18px; }
+	.bots-tile-size { color: var(--t3); font-size: 12px; font-variant-numeric: tabular-nums; }
+	.bots-tile.wait { width: 52px; padding: 0; justify-content: center; }
+	.bots-tile-x {
+		position: absolute; top: -6px; right: -6px; width: 20px; height: 20px; padding: 0; border-radius: 50%; display: grid; place-items: center;
+		color: var(--t1); background: var(--bg-6, var(--bg-5)); box-shadow: 0 0 0 1px var(--l2);
+		.bots-ico, .bots-ico svg { width: 11px; height: 11px; }
+		&:hover { background: var(--fill-3); }
+	}
+	.bots-bubble, .bots-prose, .bots-md, .bots-msg-plain, .bots-ask-detail { user-select: text; cursor: text; }
+	.bots-composer-bar { display: flex; align-items: center; gap: 8px; }
+	.bots-chip {
+		display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 10px 0 8px; border-radius: 15px;
+		color: var(--t1); font-weight: 500; box-shadow: inset 0 0 0 1px var(--l2);
+		transition: background 0.15s var(--ease);
+		&:hover, &.on { background: var(--fill-2); }
+		> .bots-ico, > .bots-ico svg { width: 12px; height: 12px; color: var(--t3); }
+	}
+	.bots-send {
+		flex: none; width: 30px; height: 30px; padding: 0; border-radius: 50%; display: grid; place-items: center;
+		background: var(--fill-2); color: var(--t4);
+		transition: background 0.15s var(--ease), color 0.15s var(--ease), transform 0.3s var(--out);
+		&.ready { background: var(--accent-fill); color: white; animation: bots-bump 360ms spring(360ms, 0.5); }
+		&.ready:hover { background: var(--accent-fill-hover); }
+		&.ready:active { background: var(--accent-fill-press); transform: scale(0.95); }
+	}
+
+	.bots-send.stop { background: var(--fill-3); color: var(--t1); }
+	.bots-stop { width: 10px; height: 10px; border-radius: 2px; background: currentColor; }
+
+	/* `--accent-fill` is the accent darkened until white reads on it, in every theme. */
+	.bots-btn.accent, .bots-btn.accent .kbd { color: white; }
+	.bots-btn.accent { background: var(--accent-fill); }
+
+	/* Character and Routines ------------------------------------------------------------------------------------- */
+
+	.bots-page { flex: 1 1 0; min-height: 0; overflow-y: auto; margin: 0 -24px; padding: 8px 24px 24px; scrollbar-width: thin; }
+	.bots-note { color: var(--t3); margin-bottom: 12px; }
+	.bots-card { border-radius: var(--r-card); background: var(--bg-4); box-shadow: inset 0 0 0 1px var(--l1); overflow: hidden; }
+	.bots-card-head { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 8px 8px 8px 14px; box-shadow: inset 0 -1px 0 var(--l1); }
+	.bots-card-head > .bots-ico { color: var(--t3); }
+	.bots-card-title { flex: none; font-weight: 600; }
+	.bots-card-meta { flex: 1 1 0; min-width: 0; color: var(--t3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+	.bots-card-end { flex: none; display: flex; align-items: center; gap: 6px; }
+	.bots-card-body { padding: 6px 18px 14px; }
+	.bots-source {
+		display: block; field-sizing: content; resize: none; width: 100%; min-height: 240px; padding: 14px 18px 18px;
+		border: 0; outline: none; background: transparent; color: var(--t1); caret-color: var(--accent);
+		font: 400 13px/20px var(--mono); tab-size: 2;
+		&::placeholder { color: var(--t4); }
+	}
+	.bots-card.editing { box-shadow: inset 0 0 0 1px var(--accent-border); }
+	.bots-empty { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 48px 16px; text-align: center; color: var(--t3); }
+	.bots-empty > .bots-ico, .bots-empty > .bots-ico svg { width: 22px; height: 22px; color: var(--bad-ink); }
+	.bots-empty-title { margin-top: 6px; font-weight: 600; color: var(--t1); }
+
+	.bots-absent { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 14px 8px; color: var(--t2); font-size: 13px; line-height: 19px; }
+	.bots-absent-title { font-weight: 600; color: var(--t1); }
+
+	/* Rows: the bot list and a group's members. */
+	.bots-row {
+		display: flex; align-items: center; gap: 12px; width: 100%; padding: 7px 8px; border-radius: 10px; text-align: left;
+		transition: background 0.15s var(--ease);
+		&:hover { background: var(--fill-1); }
+		&:active { background: var(--fill-2); }
+		&.on { background: var(--row-cur, var(--fill-3)); }
+		> .bots-ico { color: var(--t3); }
+	}
+	.bots-row-txt { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; }
+	.bots-row-line { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 18px; }
+	.bots-row-name { flex: 1 1 0; min-width: 0; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+	.bots-row-time { flex: none; color: var(--t3); font-size: 12px; font-variant-numeric: tabular-nums; }
+	.bots-row-last { flex: 1 1 0; min-width: 0; color: var(--t3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+	.bots-table { border-radius: var(--r-card); background: var(--bg-4); box-shadow: inset 0 0 0 1px var(--l1); overflow: hidden; }
+	.bots-tr {
+		display: grid; grid-template-columns: minmax(0, 1fr) 150px 110px 96px; align-items: center; column-gap: 16px;
+		min-height: 44px; padding: 0 8px 0 14px; box-shadow: inset 0 1px 0 var(--l1);
+		&.head { min-height: 34px; box-shadow: none; color: var(--t3); font-size: 12px; }
+		&.paused .bots-td-what { color: var(--t3); }
+	}
+	.bots-table.group .bots-tr { grid-template-columns: minmax(0, 1fr) 72px 150px 100px 96px; }
+	.bots-tr > span { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+	.bots-td-when, .bots-td-last { display: flex; align-items: center; gap: 6px; }
+	.bots-td-when .bots-ico, .bots-td-when .bots-ico svg { width: 13px; height: 13px; color: var(--t3); }
+	.bots-td-on { display: flex; justify-content: flex-end; }
+	.bots-table-none { padding: 20px 14px; color: var(--t3); box-shadow: inset 0 1px 0 var(--l1); }
+	.bots-tone {
+		flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--t4);
+		&.success { background: var(--ok); }
+		&.accent { background: var(--accent); }
+		&.error { background: var(--bad); }
+	}
+
+	/* The team list, on the right: like the Files pane, no ground of its own and secondary ink. ------------------- */
+
+	.bots-side {
+		position: fixed; top: var(--tn-bar, 40px); right: 1px; bottom: var(--tn-wg-height, 0px); z-index: 19;
+		width: var(--bots-side); display: flex; flex-direction: column; padding: 8px 8px 0;
+		color: var(--t1); font: 400 13px/18px var(--sans); cursor: default;
+	}
+	.bots-side :is(.bots-row-last, .bots-row-time, .bots-side-label, .bots-side-label .dim, .bots-ib) { color: var(--t2); }
+	.bots-side .bots-row-last.bots-shimmer { color: transparent; }
+	.bots-side-head { flex: none; display: flex; align-items: center; gap: 8px; padding: 4px 0 4px 8px; }
+	.bots-side-head > .bots-ico { color: var(--t3); }
+	.bots-side-title { flex: 1 1 0; font-weight: 600; }
+	.bots-side-list { flex: 1 1 0; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; padding-bottom: 8px; scrollbar-width: thin; }
+	.bots-side-label { display: flex; gap: 8px; padding: 14px 8px 6px; color: var(--t3); font-size: 12px; }
+	.badge.bots-crew-n {
+		color: var(--t2); background: var(--fill-2); font-variant-numeric: tabular-nums;
+		.bots-ico, .bots-ico svg { width: 12px; height: 12px; }
+	}
+
+	/* The model picker: a popover over the composer. -------------------------------------------------------------- */
+
+	.bots-picker {
+		position: fixed; z-index: 60; width: min(640px, calc(100vw - 48px)); height: min(430px, calc(100vh - 220px));
+		transform-origin: 80px 100%; animation: bots-pop 340ms spring(340ms, 0.22) both;
+		display: grid; grid-template-columns: 48px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto;
+		border-radius: var(--r-panel); overflow: hidden; color: var(--t1); font: 400 13px/18px var(--sans);
+		background: var(--modal-fill, transparent); backdrop-filter: var(--modal-filter); box-shadow: var(--modal-shadow);
+	}
+	.bots-pk-rail { grid-row: 1; grid-column: 1; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 8px 0; box-shadow: inset -1px 0 0 var(--l1); }
+	.bots-pk-scope {
+		width: 32px; height: 32px; padding: 0; border-radius: 8px; display: grid; place-items: center; color: var(--t2);
+		&:hover { background: var(--fill-2); }
+		&.on { background: var(--fill-3); color: var(--t1); }
+	}
+	.bots-pk-main { grid-row: 1; grid-column: 2; min-height: 0; display: flex; flex-direction: column; }
+	.bots-pk-find { flex: none; display: flex; align-items: center; gap: 10px; height: 44px; padding: 0 14px; color: var(--t3); box-shadow: inset 0 -1px 0 var(--l1); }
+	.bots-pk-q {
+		flex: 1 1 0; min-width: 0; height: 28px; padding: 0; border: 0; outline: none; background: transparent;
+		color: var(--t1); caret-color: var(--accent); font: 400 14px/20px var(--sans);
+		&::placeholder { color: var(--t3); }
+	}
+	.bots-pk-n { flex: none; font-size: 12px; font-variant-numeric: tabular-nums; }
+	.bots-pk-list { flex: 1 1 0; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; padding: 4px 8px 8px; scrollbar-width: thin; }
+	.bots-pk-group { display: flex; gap: 8px; padding: 8px 8px 4px; color: var(--t3); font-size: 12px; }
+	.bots-pk-none { padding: 28px 8px; text-align: center; color: var(--t3); }
+	.bots-pk-row {
+		flex: none; display: flex; align-items: center; gap: 10px; height: 32px; padding: 0 10px 0 8px; border-radius: 8px; text-align: left;
+		&:hover { background: var(--fill-1); }
+		&.on { background: var(--row-cur, var(--fill-3)); }
+		.hit { color: var(--accent-ink); font-weight: 600; }
+	}
+	.bots-pk-name { flex: 1 1 0; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+	.bots-pk-check { color: var(--ok-ink); }
+	.bots-pk-foot {
+		grid-row: 2; grid-column: 1 / span 2; display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 0 14px 0 16px;
+		color: var(--t3); box-shadow: inset 0 1px 0 var(--l1);
+	}
+	/* omp's thinking slider, from Tern's own `.pk-level`: `flux()` is Tern's liquid, hotter up the ladder. Tern's
+	   slider lies over it unseen, so dragging and clicks are the slider's. */
+	.bots-lq-box { position: relative; flex: 1 1 0; min-width: 0; height: 26px; border-radius: 13px; }
+	.bots-lq-box:focus-within { box-shadow: 0 0 0 2px var(--accent-border); }
+	.bots-lq {
+		position: absolute; top: 0; right: 0; bottom: 0; left: 0; border-radius: 13px; pointer-events: none;
+		background: var(--fill-2); box-shadow: inset 0 0 0 1px var(--l1);
+	}
+	.bots-lq-fill, .bots-lq-glow {
+		position: absolute; top: 0; bottom: 0; left: 0; border-radius: 13px; overflow: hidden;
+		width: calc(26px + (100% - 26px) * var(--v)); transition: width 0.26s var(--out);
+	}
+	.bots-lq-fill { background: flux(0, var(--t4), var(--t3)); box-shadow: inset 0 1px 0 rgb(255 255 255 / 18%); }
+	.bots-lq:not(.heat0) .bots-lq-fill { animation: bots-clock 60s linear infinite; }
+	.heat1 .bots-lq-fill { background: flux(0.2, var(--data-0), var(--data-4)); }
+	.heat2 .bots-lq-fill { background: flux(0.4, var(--accent-fill), var(--accent)); }
+	.heat3 .bots-lq-fill { background: flux(0.6, var(--live-fill), var(--live)); }
+	.heat4 .bots-lq-fill { background: flux(0.8, var(--data-7), var(--data-3)); }
+	.heat5 .bots-lq-fill { background: flux(1, var(--bad), var(--warn)); }
+	.bots-lq-glow { opacity: 0; }
+	.heat3 .bots-lq-glow { opacity: 1; box-shadow: 0 0 10px var(--live-ring); animation: bots-breathe 2.4s var(--ease) infinite alternate; }
+	.heat4 .bots-lq-glow { opacity: 1; box-shadow: 0 0 14px 1px var(--data-3); animation: bots-breathe 1.4s var(--ease) infinite alternate; }
+	.heat5 .bots-lq-glow { opacity: 1; box-shadow: 0 0 18px 2px var(--warn), 0 0 6px var(--bad); animation: bots-breathe 0.5s var(--ease) infinite alternate; }
+	.bots-lq-tick {
+		position: absolute; left: calc(13px + (100% - 26px) * var(--at)); bottom: 4px; width: 3px; height: 3px; margin-left: -1.5px;
+		border-radius: 50%; background: var(--t4);
+		&.lit { background: white; opacity: 0.55; }
+	}
+	.bots-lq-chip {
+		position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+		display: inline-flex; align-items: center; gap: 6px; height: 18px; padding: 0 9px 0 5px; border-radius: 9px; white-space: nowrap; color: white;
+		background: light-dark(rgb(0 0 0 / 64%), rgb(0 0 0 / 42%)); box-shadow: inset 0 0 0 1px rgb(255 255 255 / 18%);
+		.bots-eff { width: 12px; height: 12px; }
+		.bots-eff .track { stroke: rgb(255 255 255 / 28%); }
+		.bots-eff .arc { stroke: white; }
+	}
+	.bots-lq-name {
+		font: 500 11.5px/18px var(--mono);
+		-stencil-text-effect: morph; -stencil-text-duration: 280ms; -stencil-text-offset: 0 6px; -stencil-text-blur: 3px;
+	}
+	.bots-lq-id { font: 400 11.5px/18px var(--sans); opacity: 0.6; }
+	.bots-pk-level { position: absolute; top: 0; right: 0; bottom: 0; left: 0; opacity: 0; --sld-w: calc(min(640px, 100vw - 48px) - 56px); --sld-h: 26px; }
+	.bots-pk-level .sld-track { padding: 0 13px; }
+	.bots-pk-level .sld-v { display: none; }
+
+	/* The settings: Tern's own `.pf` page as a sheet in the middle of the window, as omp's is. --------------------- */
+
+	.ompa-prefs {
+		position: fixed; top: var(--tn-bar, 40px); left: 0; right: 0; bottom: 0; z-index: 80; outline: none;
+		display: grid; place-items: center; padding: 24px; background: var(--modal-dim, var(--dim));
+		color: var(--t1); font: 400 13px/18px var(--sans); cursor: default;
+		> .pf.sheet.wide {
+			position: relative; width: min(980px, calc(100vw - 48px)); height: min(720px, calc(100vh - 96px)); overflow: hidden;
+			border-radius: var(--r-panel); background: var(--modal-fill, var(--bg-3)); backdrop-filter: var(--modal-filter); box-shadow: var(--modal-shadow);
+			animation: bots-pop 340ms spring(340ms, 0.16) both;
+		}
+		.ompa-mark { flex: none; width: 24px; height: 24px; }
+		.ompa-mark svg { display: block; width: 24px; height: 24px; }
+		.pf-row { position: relative; }
+		.pf-search input { outline: none; }
+		.btn.danger { color: white; background: var(--bad-fill); }
+	}
+	.ompa-pick {
+		display: inline-flex; align-items: center; gap: 6px; max-width: 260px;
+		.sf-select-ic, .sf-select-chev { flex: none; display: inline-grid; place-items: center; width: 14px; height: 14px; color: var(--t3); }
+		.sf-select-v { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+	}
+
+	/* Animations are off in the settings. */
+	.still, .still::before, .still::after, .still *, .still *::before, .still *::after { animation: none !important; transition: none !important; }
+
+	/* New bot: a dialog over the panel. --------------------------------------------------------------------------- */
+
+	.bots-scrim {
+		position: fixed; top: var(--tn-bar, 40px); left: var(--bots-left); right: var(--bots-right); bottom: var(--tn-wg-height, 0px); z-index: 70;
+		display: grid; place-items: center; padding: 24px; overflow-y: auto;
+		border-radius: var(--tn-card-r, 12px); background: var(--modal-dim, var(--dim));
+		color: var(--t1); font: 400 13px/18px var(--sans);
+	}
+	.bots-dialog {
+		width: 100%; max-width: 440px; display: flex; flex-direction: column; gap: 14px; padding: 18px 20px 16px;
+		animation: bots-pop 380ms spring(380ms, 0.24) both;
+		border-radius: var(--r-panel); background: var(--modal-fill, transparent); backdrop-filter: var(--modal-filter);
+		box-shadow: var(--modal-shadow);
+	}
+	.bots-dialog-head { display: flex; align-items: center; gap: 8px; font: 600 15px/22px var(--sans); }
+	.bots-dialog-head .bots-ico { color: var(--t3); }
+	.bots-field { display: flex; flex-direction: column; gap: 5px; }
+	.bots-field-label { font-weight: 500; color: var(--t2); }
+	.bots-field-hint { color: var(--t3); font-size: 12px; }
+	.bots-field-error { color: var(--bad-ink); font-size: 12px; }
+	.bots-input, .bots-select {
+		height: 30px; padding: 0 10px; border: 0; border-radius: var(--r-ctl); outline: none;
+		background: var(--bg-1); color: var(--t1); caret-color: var(--accent); font: 400 13px/18px var(--sans);
+		box-shadow: inset 0 0 0 1px var(--l2);
+		&::placeholder { color: var(--t4); }
+		&:focus, &:focus-visible { box-shadow: inset 0 0 0 1px var(--accent-ring); }
+		&.bad { box-shadow: inset 0 0 0 1px var(--bad-ring); }
+	}
+	.bots-select {
+		display: flex; align-items: center; gap: 8px; width: 100%; text-align: left;
+		.sf-select-ic { display: inline-grid; place-items: center; width: 16px; height: 16px; }
+		.sf-select-ic svg { width: 16px; height: 16px; }
+		.sf-select-v { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+		.sf-select-chev { display: inline-grid; place-items: center; width: 14px; height: 14px; color: var(--t3); }
+		.sf-select-chev svg { width: 14px; height: 14px; }
+	}
+	.bots-dialog-foot { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
+}
+
+/* Glass windows whose panes have an alpha of their own: the rule Tern's pane cards follow. */
+html.glass.pane-a .plugin-mount[data-plugin='ompa'][data-ui='panel'] {
+	--bots-bg: rgb(from var(--tv-bg) r g b/var(--tn-pane-a, 1));
+}
+
+/* Narrow windows: no room for the list beside a bot's screen, so the header picks the bot. */
+@media (max-width: 899px) {
+	.plugin-mount[data-plugin='ompa'][data-ui='panel'] {
+		.bots-side.over, .bots-head-show { display: none; }
+		.bots.on { --bots-right: 1px; }
+		.bots-name { display: none; }
+		.bots-pick { display: inline-flex; }
+		.bots-head-new { display: grid; }
+		.bots-main { padding: 0 16px; }
+		.bots-view, .bots-page { margin: 0 -16px; }
+		.bots-log, .bots-page { padding-left: 16px; padding-right: 16px; }
+		.bots-head { gap: 12px; flex-wrap: wrap; }
+		.bots-ideas, .bots-modes { grid-template-columns: minmax(0, 1fr); }
+		.bots-crew-card { flex-basis: 200px; }
+		.bots-crew-row.many { grid-template-columns: minmax(0, 1fr); max-height: 132px; }
+	}
+}

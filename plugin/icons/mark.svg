@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title">
+  <title id="title">ompa — Prompt wink</title>
+  <g fill="#16C59A">
+    <circle cx="256" cy="56" r="40"/>
+    <path d="M236 64h40v80h-40z"/>
+    <path d="M164 120h184q148 0 148 148v56q0 148-148 148H164Q16 472 16 324v-56q0-148 148-148Z"/>
+  </g>
+  <path fill="#08292E" d="M164 160h184q108 0 108 108v56q0 108-108 108H164Q56 432 56 324v-56q0-108 108-108Z"/>
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <path stroke="#71FFCD" stroke-width="40" d="m136 208 72 48-72 48m152 0h80"/>
+    <path stroke="#71FFCD" stroke-width="30" d="M214 352q42 46 84 0"/>
+  </g>
+</svg>
