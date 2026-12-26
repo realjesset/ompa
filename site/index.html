@@ -53,7 +53,8 @@ header a:hover { color: var(--ink); }
 .copy button:hover { background: #a1ffde; }
 .hint { font-size: 15px; }
 
-video { display: block; width: 100%; height: auto; border-radius: 12px; border: 1px solid var(--line); background: #17171a; }
+.part img.phone { width: min(300px, 100%); margin-inline: auto; }
+video, .part img { display: block; width: 100%; height: auto; border-radius: 12px; border: 1px solid var(--line); background: #17171a; }
 section { padding: 56px 0; }
 section > h2 + p { margin-top: 12px; }
 .part { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.7fr); gap: 32px 44px; align-items: center; padding: 34px 0; }
@@ -99,6 +100,14 @@ footer { display: flex; flex-wrap: wrap; gap: 8px 24px; padding: 32px 0 56px; bo
 			<video src="media/team.mp4" poster="media/team.jpg" width="1280" height="800" autoplay muted loop playsinline controls aria-label="The team list slides in beside a terminal and a bot opens"></video>
 		</div>
 		<div class="part">
+			<div><h3>Works on a schedule</h3><p>Say “every weekday at 9, check my projects for failing tests” and approve it. Routines run while your Mac is awake, also with Tern's window closed.</p></div>
+			<img src="media/routines.png" width="1180" height="640" loading="lazy" alt="The Routines tab: four routines with their times and last runs">
+		</div>
+		<div class="part">
+			<div><h3>On your phone too</h3><p>Every bot is a chat in Tern's phone app: write to it, allow or deny a step, answer its questions. Shown here at phone size, drawn by Tern on a Mac.</p></div>
+			<img class="phone" src="media/phone.png" width="390" height="780" loading="lazy" alt="A bot's chat at phone size: a routine's report, a fix, and a question with two buttons">
+		</div>
+		<div class="part">
 			<div><h3>One long memory</h3><p>Each bot keeps a single conversation across restarts. Marks beside the scrollbar take you to anything you asked before, even 12,000 messages back.</p></div>
 			<video src="media/traverse.mp4" poster="media/traverse.jpg" width="1280" height="800" autoplay muted loop playsinline controls aria-label="Jumping between messages in a chat of 12,000 messages"></video>
 		</div>
@@ -135,7 +144,7 @@ footer { display: flex; flex-wrap: wrap; gap: 8px 24px; padding: 32px 0 56px; bo
 		<div class="facts">
 			<div><h3>It runs as you</h3><p>Bots work on your whole machine, not in a sandbox. By default they ask before they change anything. The workers they start follow your own omp settings.</p></div>
 			<div><h3>It stays on your Mac</h3><p>Chats and characters are files in Tern's folder. ompa has no server; messages go to the model providers you set up in omp.</p></div>
-			<div><h3>It is early</h3><p>macOS only, one Tern window at a time, and bots can't run on a schedule yet.</p></div>
+			<div><h3>It is early</h3><p>macOS only. Bots need a Tern window to start work in tabs; everything else goes on without one.</p></div>
 		</div>
 	</section>
 </main>

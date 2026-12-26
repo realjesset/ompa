@@ -10,6 +10,8 @@ prefs.ROOT = "prefs"
 prefs.SEARCH = "prefs/card/nav/find/q"
 
 local MOST_OPTIONS = 60 -- Tern's menus take 64 rows
+-- One table for good: another one, though equal, presents the settings anew, and focus goes to the terminal.
+local LAYER = table.freeze({ tier = "modal", trap = "stage" })
 
 -- The logo, as in icons/mark.svg: panels can't read files.
 local MARK = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><g fill="#16C59A"><circle cx="256" cy="56" r="40"/><path d="M236 64h40v80h-40z"/>'
@@ -84,6 +86,9 @@ local function pages(S: any): { any }
 				{ key = "start", label = "Show the team at startup", hint = "Opens the bot list with every new Tern window." },
 				{ key = "motion", label = "Animations", hint = "Moving faces, slides and glows. Off keeps everything still." },
 			} },
+			{ id = "phone", title = "Phone", rows = {
+				{ key = "phone", label = "Show bots in Tern's phone app", hint = "Keeps a chat for each bot in a session named ompa. On this Mac, opening one brings you here." },
+			} },
 			{ id = "messages", title = "Messages", rows = {
 				{ key = "enter", label = "Enter allows a waiting step", hint = "With an empty message field, Enter approves what the bot asks for. Off means approving takes a click." },
 				{ key = "steps", label = "Steps shown", hint = "A long run of steps folds to its last few.", range = { 1, 12 } },
@@ -93,6 +98,7 @@ local function pages(S: any): { any }
 			{ id = "when", title = "Notify me when", rows = {
 				{ key = "tell_needs", label = "A bot needs me", hint = "It waits for an approval or an answer." },
 				{ key = "tell_done", label = "A bot is done", hint = "It finished its turn and has nothing to ask." },
+				{ key = "tell_routine", label = "A routine ran", hint = "With its result." },
 			} },
 			{ id = "how", title = "Sound", rows = {
 				{ key = "tell_sound", label = "Play a sound" },
@@ -247,7 +253,7 @@ function prefs.draw(S: any, root: any, handlers: any)
 	end
 	local scrim = kit.el(root, prefs.ROOT, "div", {
 		class = if model.settings.motion then "ompa-prefs" else "ompa-prefs still", tabindex = "-1",
-		layer = { tier = "modal", trap = "stage" }, on = on,
+		layer = LAYER, on = on,
 	})
 	kit.style(scrim, parts.LOOK)
 	local card = kit.el(scrim, "card", "div", { class = "pf on sheet wide", role = "dialog", ["aria-label"] = "ompa settings" })

@@ -1,7 +1,7 @@
 --!strict
 -- A bot's omp process: `omp --mode rpc`, one JSON object a line each way (omp's rpc.md).
 -- Runs on the user's default omp profile, so on its sign-ins and models. This module knows omp's frames;
--- window.luau knows the chat. Nothing starts until the first message is sent.
+-- host.luau knows the chat. Nothing starts until the first message is sent.
 local tern = require("tern")
 
 local agent = {}
@@ -39,6 +39,7 @@ export type Options = {
 	mode: "tabs" | "inside",
 	tools: { any }, -- host tools: omp offers them, `hooks.call` runs them
 	approval: { [string]: string },
+	window: string, -- the window `tern` commands mean
 }
 
 export type Helper = { id: string, title: string, state: "working" | "done" | "failed", doing: string? }
@@ -243,6 +244,7 @@ function agent.start(id: string, opts: Options, hooks: Hooks): any
 	end
 	child = tern.process.spawn(argv, {
 		cwd = HOME,
+		env = { TERN_WINDOW_KEY = opts.window },
 		stdout = function(line, cx)
 			local ok, frame = pcall(tern.json.decode, line)
 			local handler = ok and type(frame) == "table" and on[frame.type]

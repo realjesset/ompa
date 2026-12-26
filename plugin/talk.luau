@@ -21,7 +21,11 @@ function talk.today(): string
 	return os.date("%Y-%m-%d") :: string
 end
 
+-- Hears of every change to a bot's conversation.
+talk.touched = function(_id: string) end
+
 function talk.touch(bot: any, i: number)
+	talk.touched(bot.id)
 	if bot.live then
 		store.message(bot.id, i, bot.log[i])
 	end
@@ -96,7 +100,7 @@ end
 
 -- The reader is at message `near`, or at the end (nil). Gets the page before what the panel has when that is close.
 -- Returns whether the panel needs an update; `arrived` is called when a page came later.
-function talk.at(bot: any, near: number?, cx: any, arrived: () -> ()): boolean
+function talk.at(bot: any, near: number?, arrived: () -> ()): boolean
 	bot.near = near
 	if not near then
 		talk.rest(bot)
@@ -112,7 +116,7 @@ function talk.at(bot: any, near: number?, cx: any, arrived: () -> ()): boolean
 		return true
 	end
 	bot.fetching = true
-	store.page(bot.id, from, bot.first - 1, cx, function(messages)
+	store.page(bot.id, from, bot.first - 1, function(messages)
 		bot.fetching = nil
 		-- The reader may have gone back to the end, or to another bot, meanwhile.
 		if messages and bot.near and bot.lo == to + 1 then
@@ -189,6 +193,25 @@ function talk.feed(bot: any, leaves: any): any
 	end
 	table.clear(bot.dirty)
 	return { id = bot.id, rev = rev, lo = bot.lo, total = bot.n, items = items, native = native(bot, leaves) }
+end
+
+-- Has the messages from `from` on in memory, for a reader who isn't at the panel.
+function talk.reach(bot: any, from: number, done: () -> ())
+	if bot.first <= from or bot.fetching then
+		done()
+		return
+	end
+	bot.fetching = true
+	store.page(bot.id, from, bot.first - 1, function(messages)
+		bot.fetching = nil
+		if messages then
+			for i, m in messages do
+				bot.log[i] = m
+			end
+			bot.first = from
+		end
+		done()
+	end)
 end
 
 return talk

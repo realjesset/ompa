@@ -1,9 +1,10 @@
 schema = 1
 id = "ompa"
 name = "ompa"
-version = "0.1.0"
+version = "0.2.0"
 description = "A team of bots that hand work to your agents in Tern tabs, check it and report back. Runs on omp."
 icon = "mark"
+host = "host.luau"
 window = "window.luau"
 styles = ["ompa.css"]
 
@@ -16,3 +17,10 @@ entry = "toggle.luau"
 [ui.panel]
 entry = "panel.luau"
 modules = ["parts.luau", "md.luau", "history.luau", "shots.luau", "cards.luau", "chat.luau", "crew.luau", "picker.luau", "composer.luau", "pages.luau", "prefs.luau"]
+
+# The chats the phone app shows. window.luau opens them; they are of no use in a tab on the desktop.
+[[blocks]]
+id = "chat"
+title = "ompa bot"
+icon = "users"
+palette = false

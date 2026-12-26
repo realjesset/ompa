@@ -64,6 +64,28 @@ tern plugin remove ompa                                         # keeps your dat
 
 A bot splits a job into tasks and shows you all of them on one card. Allow it once and each task starts in a Tern tab of its own. You can open any tab, watch, and type. When a worker stops, the bot reads the result, checks it, and sends it back if it isn't right. It settles technical questions itself; the ones about your product, money or access come to you as buttons.
 
+### Works on a schedule
+
+![The Routines tab: four routines with their times and last runs](site/media/routines.png)
+
+Say "every weekday at 9, check my projects for failing tests" in a chat and approve the card, or add one yourself under **Routines**. A routine wakes its bot at a time on the days you pick, or every so often, in the same conversation. You can run it now, pause it or change it there.
+
+Routines run while your Mac is awake, also with Tern's window closed. One that was due while it slept runs once when it wakes. After a restart of your Mac they run again once Tern has started: turn on **Start at login** under Tern's **Settings › Sessions › Daemon** to have that happen by itself.
+
+### Goes on without a window
+
+Bots live in Tern's background service, not in its window. Close the window or quit Tern in the middle of a task, and the bot finishes; its answer is there when you come back. Only work in tabs needs a window to start.
+
+### Comes along on your phone
+
+<img src="site/media/phone.png" alt="A bot's chat at phone size: a routine's report, a fix, and a question with two buttons" width="280">
+
+<sub>The chat at phone size, drawn by Tern on a Mac, with made-up messages.</sub>
+
+Every bot also has an ordinary Tern chat, in a session named **ompa**. Pair [Tern's phone app](https://stencil.so/tern) with your Mac (**Connect from mobile…** in the command palette), open that session, and each bot is a tab: write to it, allow or deny what it wants to do, answer its questions, stop it. Tern's own notifications tell you when a bot waits. Characters, routines and settings stay on the Mac, though a bot adds a routine if you ask it to.
+
+On the Mac you can leave that session alone: opening it takes you to the bot's own screen. Turn it off in ompa's settings, under **Chat**.
+
 ### Stays out of the way
 
 ![The team list slides in beside a terminal and a bot opens](site/media/team.gif)
@@ -110,10 +132,12 @@ Each bot has a `SOUL.md`: who it is, how it talks, what it avoids. Edit it under
 | --- | --- | --- |
 | Chat | Show the team at startup | off |
 | | Animations | on |
+| | Show bots in Tern's phone app | on |
 | | Enter allows a waiting step | on |
 | | Steps shown before a long run folds | 3 |
 | Notifications | When a bot needs you | on |
 | | When a bot is done | off |
+| | When a routine ran | on |
 | | Sound | on |
 | New bots | Model, thinking, permissions, tabs or helpers | omp's default, medium, ask before writes, tabs |
 | Workers | Most at once, for each bot | 12 |
@@ -134,6 +158,8 @@ A bot runs as you, on your whole machine. It is not in a sandbox. What it may do
 | Ask for everything | Asks before commands, changes and every message to a worker |
 | Read only | Has no tools that change anything and starts no workers |
 
+A routine works under the same permission as its bot. When a step needs your OK and you are away, the bot waits, and tells you here and on your phone.
+
 Workers are ordinary omp sessions and follow **your own omp settings**, not the bot's permission. ompa tells them not to push, delete, publish or message anyone unless you agreed, but that is an instruction, not a lock. If omp runs commands without asking on your machine, so do the workers.
 
 ## Your data
@@ -142,7 +168,7 @@ Chats, settings and characters stay on your Mac, in Tern's data folder for the p
 
 | | |
 | --- | --- |
-| `bots.db` | Chats and settings (SQLite) |
+| `bots.db` | Chats, routines and settings (SQLite) |
 | `souls/<bot>/SOUL.md` | Characters |
 | `agents/<bot>/` | omp's own session files and the briefs given to workers |
 | `images/` | Pasted pictures, deleted after a day |
@@ -155,7 +181,9 @@ ompa has no server and sends nothing anywhere itself. Your messages go to the mo
 | --- | --- |
 | "omp isn't installed on this Mac" | Install omp, run `omp` once to sign in, and send the message again |
 | "That request failed" | The model provider refused. Run `omp` in a terminal to see whether it works there |
-| "Open in another window" | Your bots run in one Tern window at a time. Use that window, or close it and choose **Try again** |
+| "Open in another window" | Your bots show in one Tern window at a time. **Show them here** moves them over |
+| A routine didn't run | Was the Mac asleep, or not started? It runs once when the Mac is awake and Tern has started |
+| No **ompa** session on the phone | Open Tern's window on the Mac once: it creates the session. Check **Show bots in Tern's phone app** in ompa's settings, under **Chat** |
 | "The Bots panel stopped" | Tern stops any plugin panel that takes longer than 50 ms, which a very busy Mac can cause. **Reload** brings the chat back; only unsent text is lost |
 | No Bots button | `tern plugin list` shows whether ompa loaded, and why not |
 
@@ -164,8 +192,9 @@ Anything else: [open an issue](https://github.com/realjesset/ompa/issues) with w
 ### Known limits
 
 - macOS only.
-- One Tern window at a time.
-- The **Routines** tab is a preview. Bots can't run on a schedule yet.
+- The phone shows the chats, not characters, routines or settings.
+- Tern has no hidden sessions: **ompa** still appears in its session list on the Mac.
+- Bots can start work in tabs only while a Tern window is open.
 - Each running bot and each worker is an omp process of a few hundred MB.
 
 ## Working on ompa
@@ -181,10 +210,14 @@ If you installed ompa before, run `tern plugin remove ompa` first.
 ```text
 plugin/            what gets installed, nothing else
   plugin.toml      name, version, entry points
-  window.luau      the controller: owns the team, runs the bots
+  host.luau        the controller, in Tern's daemon: owns the team, runs the bots
+  window.luau      the window half: shows the panel, opens tabs for workers
+  desk.luau        the line between the two
+  routines.luau    the schedule, and the tools a bot uses to change it
+  phone.luau       the chats the phone app shows
   agent.luau       a bot's omp process (omp --mode rpc)
   workers.luau     the agents in Tern tabs, and the tools a bot runs them with
-  store.luau       saving, in SQLite
+  store.luau       saving, in SQLite (db.luau runs the Mac's own sqlite3)
   settings.luau    the settings and their defaults
   guide.md         what every bot is told about its job
   souls/           the characters bots start with

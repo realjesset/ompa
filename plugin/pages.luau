@@ -107,6 +107,106 @@ end
 
 -- Routines ----------------------------------------------------------------------------------------------------------
 
+local ESCAPES: { [string]: string } = { ['"'] = '\\"', ["\\"] = "\\\\", ["\n"] = "\\n", ["\r"] = "\\r", ["\t"] = "\\t" }
+
+local function quoted(s: string): string
+	s = string.gsub(s, '[%c"\\]', function(c)
+		return ESCAPES[c] or string.format("\\u%04x", string.byte(c))
+	end)
+	return '"' .. s .. '"'
+end
+
+pages.ROUTINE = "bots/main/page/routines/form/what"
+
+local DAY_NAMES = { "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun" }
+local STEPS = { 15, 30, 60, 120, 180, 240, 360, 720 } -- minutes
+local ROUTINE_KEYS = table.freeze({ ["ctrl+enter"] = "save", ["cmd+enter"] = "save" })
+
+local function every_label(minutes: number): string
+	if minutes % 60 ~= 0 then
+		return "Every " .. minutes .. " minutes"
+	end
+	return if minutes == 60 then "Every hour" else "Every " .. minutes // 60 .. " hours"
+end
+
+-- What the form starts with: a new routine, or the row `r`.
+local function draft(r: any?): any
+	local spec = if r then r.spec else {}
+	return { id = if r then r.id else nil, what = if r then r.what else "", kind = if spec.every then "every" else "at",
+		at = spec.at or "09:00", days = spec.days or "12345", every = spec.every or 120 }
+end
+
+local function routine_form(S: any, box: any)
+	local f = S.routine
+	local time_ok = string.match(f.at, "^[01]?%d:[0-5]%d$") ~= nil or string.match(f.at, "^2[0-3]:[0-5]%d$") ~= nil
+	local ready = string.find(f.what, "%S") ~= nil and (f.kind == "every" or (time_ok and f.days ~= ""))
+	local function save(ui: any)
+		if not ready then
+			return
+		end
+		local when = if f.kind == "every" then '{"every":' .. f.every .. "}" else '{"at":' .. quoted(f.at) .. ',"days":' .. quoted(f.days) .. "}"
+		S.routine = nil
+		S.send(ui, "routine", "{" .. (if f.id then '"id":' .. quoted(f.id) .. "," else "") .. '"what":' .. quoted(f.what) .. ',"when":' .. when .. "}")
+	end
+	local card = kit.el(box, "form", "section", { class = "bots-card bots-rt-form", ["aria-label"] = "Routine", keys = ROUTINE_KEYS,
+		on = { shortcut = function(ui, ev)
+			if ev.value == "save" then
+				save(ui)
+			end
+		end } })
+	kit.field(card, "what", { class = "bots-rt-what", value = f.what, ["aria-label"] = "What it should do",
+		placeholder = "What should it do? For example: check every project for failing tests and tell me which broke",
+		on = { input = function(ui, ev)
+			f.what = ev.value
+			S.redraw(ui)
+		end } }, true)
+	local when = kit.el(card, "when", "div", { class = "bots-rt-when" })
+	kit.segmented(when, "kind", { class = "bots-tabs", ["aria-label"] = "When" }, {
+		{ id = "at", label = "At a time" },
+		{ id = "every", label = "Every so often" },
+	}, f.kind, function(ui, id)
+		f.kind = id
+		S.redraw(ui)
+	end)
+	if f.kind == "every" then
+		local options, known = {}, false
+		for _, n in STEPS do
+			known = known or n == f.every
+			table.insert(options, { id = tostring(n), label = every_label(n) })
+		end
+		if not known then
+			table.insert(options, 1, { id = tostring(f.every), label = every_label(f.every) })
+		end
+		kit.select(when, "every", S.menu_props("bots-select bots-rt-every", "How often"), options, tostring(f.every), function(ui, id)
+			f.every = tonumber(id)
+			S.redraw(ui)
+		end)
+	else
+		kit.field(when, "at", { class = if time_ok then "bots-input bots-rt-at" else "bots-input bots-rt-at bad", value = f.at, placeholder = "09:00", ["aria-label"] = "Time",
+			["aria-invalid"] = not time_ok, on = { input = function(ui, ev)
+				f.at = ev.value
+				S.redraw(ui)
+			end } })
+		local days = kit.el(when, "days", "div", { class = "bots-rt-days", role = "group", ["aria-label"] = "Days" })
+		for d, name in DAY_NAMES do
+			local mark = tostring(d)
+			local on = string.find(f.days, mark, 1, true) ~= nil
+			kit.button(days, "d" .. d, { class = if on then "bots-rt-day on" else "bots-rt-day", ["aria-pressed"] = if on then "true" else "false", text = name,
+				on = { click = function(ui)
+					f.days = if on then (string.gsub(f.days, mark, "")) else f.days .. mark
+					S.redraw(ui)
+				end } })
+		end
+	end
+	local foot = kit.el(card, "foot", "div", { class = "bots-rt-foot" })
+	kit.el(foot, "hint", "span", { class = "bots-field-hint", text = "Runs while this Mac is awake, also with Tern's window closed." })
+	parts.button(foot, "cancel", "Cancel", "quiet", function(ui)
+		S.routine = nil
+		S.redraw(ui)
+	end, nil, { "esc" })
+	parts.button(foot, "save", if f.id then "Save" else "Add routine", if ready then "accent" else "off", save)
+end
+
 function pages.routines(S: any, col: any, bot: any)
 	local model = S.model
 	local page = kit.el(col, "page", "div", { class = "bots-page" })
@@ -120,10 +220,20 @@ function pages.routines(S: any, col: any, bot: any)
 			end
 		end
 	end
-	local note = kit.el(box, "note", "div", { class = "bots-note" })
+	local note = kit.el(box, "note", "div", { class = "bots-note bots-rt-note" })
 	kit.el(note, "n", "span", { class = "strong", text = if #rows == 1 then "1 routine" else #rows .. " routines" })
-	kit.el(note, "d", "span", { text = (if paused > 0 then " · " .. paused .. " paused" else "")
-		.. " · Routines wake " .. (if bot.group then "a member" else bot.name) .. " on a schedule." })
+	kit.el(note, "d", "span", { class = "bots-grow", text = (if paused > 0 then paused .. " paused · " else "")
+		.. "Routines wake " .. (if bot.group then "a member" else bot.name) .. " on a schedule." .. (if bot.live then " You can also ask for one in the chat." else "") })
+	if bot.live and not S.routine then
+		parts.button(note, "new", "New routine", "sm", function(ui)
+			S.routine = draft()
+			S.redraw(ui)
+			S.grab(ui, pages.ROUTINE)
+		end, "plus")
+	end
+	if S.routine then
+		routine_form(S, box)
+	end
 
 	local tbl = kit.el(box, "list", "div", { class = if bot.group then "bots-table group" else "bots-table", role = "table" })
 	local head = kit.el(tbl, "head", "div", { class = "bots-tr head", role = "row" })
@@ -133,14 +243,14 @@ function pages.routines(S: any, col: any, bot: any)
 	end
 	kit.el(head, "when", "span", { role = "columnheader", text = "When" })
 	kit.el(head, "last", "span", { role = "columnheader", text = "Last run" })
-	kit.el(head, "on", "span", { role = "columnheader", ["aria-label"] = "Pause or resume" })
+	kit.el(head, "on", "span", { role = "columnheader", ["aria-label"] = "Actions" })
 	if #rows == 0 then
 		kit.el(tbl, "none", "div", { class = "bots-table-none", text = bot.name .. " has no routines yet" })
 	end
 	for _, r in rows do
 		local id = r.id
 		local row = kit.el(tbl, id, "div", { class = if r.on then "bots-tr" else "bots-tr paused", role = "row" })
-		kit.el(row, "what", "span", { class = "bots-td-what", role = "cell", text = r.what })
+		kit.el(row, "what", "span", { class = "bots-td-what", role = "cell", text = r.what, title = r.what })
 		if bot.group then
 			kit.el(row, "bot", "span", { role = "cell", text = model.bots[r.bot].name })
 		end
@@ -150,28 +260,49 @@ function pages.routines(S: any, col: any, bot: any)
 			kit.el(when, "p", "span", { text = "Paused" })
 			kit.el(when, "t", "span", { class = "dim", text = " · " .. r.when })
 		else
-			kit.el(when, "t", "span", { text = r.when })
+			kit.el(when, "t", "span", { text = r.when, title = r.next })
 		end
 		local last = kit.el(row, "last", "span", { class = "bots-td-last", role = "cell" })
 		kit.el(last, "dot", "span", { class = "bots-tone " .. r.tone, ["aria-hidden"] = "true" })
 		kit.el(last, "t", "span", { text = r.last })
 		local cell = kit.el(row, "on", "span", { class = "bots-td-on", role = "cell" })
-		parts.button(cell, "flip", if r.on then "Pause" else "Resume", "sm", function(ui)
+		if not r.spec then
+			parts.button(cell, "flip", if r.on then "Pause" else "Resume", "sm", function(ui)
+				S.send(ui, "flip", id)
+			end, if r.on then "pause" else "play")
+			continue
+		elseif S.sure == id then
+			parts.button(cell, "no", "Keep", "quiet sm", function(ui)
+				S.sure = nil
+				S.redraw(ui)
+			end)
+			parts.button(cell, "yes", "Delete", "sm danger", function(ui)
+				S.sure = nil
+				S.send(ui, "routine_remove", id)
+			end)
+			continue
+		end
+		parts.icon_button(cell, "now", "play", "Run now", function(ui)
+			S.send(ui, "routine_now", id)
+		end)
+		if not r.spec.once then
+			parts.icon_button(cell, "edit", "pen", "Edit", function(ui)
+				S.routine = draft(r)
+				S.redraw(ui)
+				S.grab(ui, pages.ROUTINE)
+			end)
+		end
+		parts.icon_button(cell, "flip", if r.on then "pause" else "repeat", if r.on then "Pause" else "Resume", function(ui)
 			S.send(ui, "flip", id)
-		end, if r.on then "pause" else "play")
+		end)
+		parts.icon_button(cell, "delete", "x", "Delete", function(ui)
+			S.sure = id
+			S.redraw(ui)
+		end)
 	end
 end
 
 -- New bot -----------------------------------------------------------------------------------------------------------
-
-local ESCAPES: { [string]: string } = { ['"'] = '\\"', ["\\"] = "\\\\", ["\n"] = "\\n", ["\r"] = "\\r", ["\t"] = "\\t" }
-
-local function quoted(s: string): string
-	s = string.gsub(s, '[%c"\\]', function(c)
-		return ESCAPES[c] or string.format("\\u%04x", string.byte(c))
-	end)
-	return '"' .. s .. '"'
-end
 
 -- The form as the JSON object `create` takes.
 local function payload(f: any): string

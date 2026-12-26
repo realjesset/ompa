@@ -1,6 +1,8 @@
 --!strict
 -- How a bot's tool calls read in the chat: a row's title and target, and all of what a call would do for its approval
 -- card. Arguments arrive as the model wrote them, before omp checks them, so nothing here trusts their types.
+local routines = require("./routines")
+
 local steps = {}
 
 function steps.one_line(text: string, most: number): string
@@ -50,6 +52,12 @@ local function helpers(args: any): { any }
 	return if type(args.tasks) == "table" then tables(args.tasks) else { args }
 end
 
+-- When a routine the bot asks for would run.
+function steps.when(args: any): string
+	local when = routines.check(routines.wanted(args))
+	return if when then routines.label(when) else "No valid time"
+end
+
 local REPLY_TITLES: { [string]: string } = { answer = "Answer worker", correction = "Correct worker", next = "Give next task" }
 
 -- The title and target of a call to one of workers.luau's tools or to omp's `task`; nil for any other tool.
@@ -72,6 +80,12 @@ local function describe_work(bot: any, name: string, args: any): (string?, strin
 		return "Finish with worker", worker_title(bot, args)
 	elseif name == "ask_user" then
 		return "Ask you", str(args.question)
+	elseif name == "routine_add" then
+		return "Add routine", steps.when(args)
+	elseif name == "routine_list" then
+		return "Look at routines", ""
+	elseif name == "routine_remove" then
+		return "Remove routine", str(args.id)
 	elseif name == "task" then
 		local names = {}
 		for _, helper in helpers(args) do
@@ -102,6 +116,8 @@ function steps.whole(bot: any, name: string, args: any): string?
 	elseif name == "worker_done" then
 		return worker_title(bot, args) .. ": " .. str(args.result) .. (if args.close then ", close its tab" else "")
 			.. "\n\n" .. str(args.summary) .. "\n\n" .. str(args.proof)
+	elseif name == "routine_add" then
+		return steps.when(args) .. "\n\n" .. str(args.task)
 	elseif name == "task" then
 		local out = { "Inside the bot, no tab" }
 		if str(args.context) ~= "" then

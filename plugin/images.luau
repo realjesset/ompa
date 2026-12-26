@@ -12,7 +12,7 @@ local run = os.time() -- file names no earlier run used
 tern.process.run({ "/usr/bin/find", DIR, "-type", "f", "-mtime", "+0", "-delete" }, function() end)
 
 -- Gets a picture: `how` is paste or pick. Returns whether that shows at once; `arrived` runs when it is over.
-function images.attach(bot: any, how: string, cx: any, arrived: () -> ()): boolean
+function images.attach(bot: any, how: string, toast: (level: string, text: string) -> (), arrived: () -> ()): boolean
 	bot.images = bot.images or {}
 	if bot.attaching or #bot.images >= MOST then
 		return false
@@ -22,7 +22,7 @@ function images.attach(bot: any, how: string, cx: any, arrived: () -> ()): boole
 	local out = DIR .. "/" .. run .. "-" .. id
 	tern.fs.mkdir(DIR)
 	bot.attaching = how
-	tern.process.run({ "/bin/sh", tern.plugin.dir .. "/bin/attach.sh", how, out }, function(r, done)
+	tern.process.run({ "/bin/sh", tern.plugin.dir .. "/bin/attach.sh", how, out }, function(r)
 		bot.attaching = nil
 		local w, h, mime, name, path = string.match(r.stdout, "^(%d+) (%d+) (%S+) ([^\n]*)\n([^\n]*)")
 		if r.status == 0 and w and path and path ~= "" then
@@ -30,7 +30,7 @@ function images.attach(bot: any, how: string, cx: any, arrived: () -> ()): boole
 				thumb = tern.fs.read(out .. ".thumb"), file = out .. ".b64", path = path })
 			tern.fs.remove(out .. ".thumb")
 		elseif r.status == 2 then
-			(done or cx):toast("error", "Couldn't read that image")
+			toast("error", "Couldn't read that image")
 		end
 		arrived()
 	end)

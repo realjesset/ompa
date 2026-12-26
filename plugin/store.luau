@@ -1,10 +1,10 @@
 --!strict
--- What outlives the window: <plugin data>/bots.db, a SQLite file. `state` holds small records as JSON (each bot's,
+-- What outlives Tern: <plugin data>/bots.db, a SQLite file. `state` holds small records as JSON (each bot's,
 -- their order, the model list), `message` one row for each message of a chat.
--- Tern runs SQLite off the window's thread. Changes are gathered and written a few times a second at most; a closing
--- window runs no Lua, so nothing may wait for the end.
--- One window at a time has the file: SQLite's exclusive lock goes with the plugin's VM, however that ends.
+-- Changes are gathered and written a few times a second at most: a daemon that is killed runs no Lua, so little may wait
+-- for the end. One Tern at a time has the file: SQLite's exclusive lock goes with the plugin's VM, however that ends.
 local tern = require("tern")
+local db = require("./db")
 
 local store = {}
 
@@ -24,12 +24,11 @@ COMMIT;]]
 
 type Records = { [string]: any }
 
-local connection: number? = nil
 local ready = false
 local records: () -> Records = function()
 	return {}
 end
-local complain: (why: string, cx: any) -> () = function() end
+local complain: (why: string) -> () = function() end
 local waiting: { [string]: { [number]: any } } = {} -- [bot][i] = a message to write, as it is when written
 local dropped: { [string]: boolean } = {} -- [bot] = the messages on disk go before new ones are written
 local written: { [string]: string } = {} -- [key] = the record's text on disk
@@ -41,11 +40,8 @@ end
 
 local soon: () -> ()
 
-local function flush(cx: any)
-	if saving then
-		due = true -- once this one is done
-		return
-	end
+-- Takes what is to be written, as statements. nil when nothing is.
+local function gather(): (string?, { [string]: { [number]: any } }, { [string]: boolean }, { [string]: string })
 	local sql: { string } = {}
 	local now = records() -- before the messages are taken off `waiting`: an error here must not lose them
 	local batch, drops = waiting, dropped
@@ -70,14 +66,23 @@ local function flush(cx: any)
 			table.insert(sql, "INSERT OR REPLACE INTO state VALUES(" .. quoted(key) .. "," .. quoted(text) .. ")")
 		end
 	end
-	if #sql == 0 then
+	return if #sql == 0 then nil else "BEGIN;\n" .. table.concat(sql, ";\n") .. ";\nCOMMIT", batch, drops, texts
+end
+
+local function flush()
+	if saving then
+		due = true -- once this one is done
+		return
+	end
+	local sql, batch, drops, texts = gather()
+	if not sql then
 		return
 	end
 	saving = true
-	cx.db:exec(connection, "BEGIN;" .. table.concat(sql, ";") .. ";COMMIT"):next(function(_, err, later)
+	db.run(sql, function(_, err)
 		saving = false
 		if err then
-			later.db:exec(connection, "ROLLBACK"):next(function() end)
+			db.run("ROLLBACK", function() end)
 			-- They go with the next change.
 			for bot, messages in batch do
 				if dropped[bot] then
@@ -91,7 +96,7 @@ local function flush(cx: any)
 			for bot in drops do
 				dropped[bot] = true
 			end
-			complain(tostring(err), later)
+			complain(err)
 		else
 			for key, text in texts do
 				written[key] = text
@@ -109,9 +114,9 @@ local armed = false
 function soon()
 	if ready and not armed then
 		armed = true
-		tern.timer(SAVE_MS, function(cx)
+		tern.timer(SAVE_MS, function()
 			armed = false
-			flush(cx)
+			flush()
 		end)
 	end
 end
@@ -136,48 +141,48 @@ function store.drop(bot: string)
 end
 
 -- Messages `from` to `to` of a bot, as { [i] = message }, or nil when they can't be read.
-function store.page(bot: string, from: number, to: number, cx: any, done: (messages: { [number]: any }?, cx: any) -> ())
-	cx.db:query(connection, "SELECT i, body FROM message WHERE bot = " .. quoted(bot) .. " AND i BETWEEN " .. from .. " AND " .. to, { limit = to - from + 1 })
-		:next(function(result, err, later)
-			if err then
-				complain(tostring(err), later)
-				done(nil, later)
-				return
-			end
-			local out: { [number]: any } = {}
-			for _, row in result.rows do
-				out[row[1]] = tern.json.decode(row[2])
-			end
-			done(out, later)
-		end)
+function store.page(bot: string, from: number, to: number, done: (messages: { [number]: any }?) -> ())
+	db.run("SELECT i, body FROM message WHERE bot = " .. quoted(bot) .. " AND i BETWEEN " .. from .. " AND " .. to, function(rows, err)
+		if err then
+			complain(err)
+			done(nil)
+			return
+		end
+		local out: { [number]: any } = {}
+		for _, row in rows do
+			out[row.i] = tern.json.decode(row.body)
+		end
+		done(out)
+	end)
 end
 
--- Opens the file, new or not. `done` gets the saved records, or nil and why: "locked" when another window has it.
+-- Opens the file, new or not. `done` gets the saved records, or nil and why: "locked" when another Tern has it.
 -- From then on `snapshot` says what the records are now, and `failed` hears of a write that did not work.
-function store.open(cx: any, snapshot: () -> Records, failed: (why: string, cx: any) -> (), done: (saved: Records?, why: string?, cx: any) -> ())
+function store.open(snapshot: () -> Records, failed: (why: string) -> (), done: (saved: Records?, why: string?) -> ())
 	local began = tern.now()
-	local attempt: (cx: any) -> ()
-	local function refused(err: any, cx: any)
-		local locked = string.find(tostring(err), "locked", 1, true) ~= nil
+	local attempt: () -> ()
+	local function refused(err: string)
+		local locked = string.find(err, "locked", 1, true) ~= nil
 		if locked and tern.now() - began < LOCK_FOR then
 			tern.timer(LOCK_MS, attempt)
 		else
-			done(nil, if locked then "locked" else tostring(err), cx)
+			db.close()
+			done(nil, if locked then "locked" else err)
 		end
 	end
-	local function load(cx: any)
-		cx.db:query(connection, "SELECT key, body FROM state", { limit = 100000 }):next(function(result, err, later)
+	local function load()
+		db.run("SELECT key, body FROM state", function(rows, err)
 			if err then
-				done(nil, tostring(err), later)
+				refused(err)
 				return
 			end
 			local saved: Records = {}
-			for _, row in result.rows do
-				written[row[1]] = row[2]
-				saved[row[1]] = tern.json.decode(row[2])
+			for _, row in rows do
+				written[row.key] = row.body
+				saved[row.key] = tern.json.decode(row.body)
 			end
 			if (saved.format or FORMAT) > FORMAT then
-				done(nil, "These chats were saved by a newer version of the plugin. Update it to open them.", later)
+				refused("These chats were saved by a newer version of the plugin. Update it to open them.")
 				return
 			end
 			records = function()
@@ -186,44 +191,28 @@ function store.open(cx: any, snapshot: () -> Records, failed: (why: string, cx: 
 				return out
 			end
 			complain, ready = failed, true
-			done(saved, nil, later)
+			done(saved, nil)
 		end)
 	end
-	local function take(cx: any)
-		cx.db:exec(connection, OPEN):next(function(_, err, later)
+	function attempt()
+		db.run(OPEN, function(_, err)
 			if not err then
-				load(later)
+				load()
 				return
 			end
-			later.db:exec(connection, "ROLLBACK"):next(function() end)
-			refused(err, later)
+			db.run("ROLLBACK", function() end)
+			refused(err)
 		end)
 	end
-	function attempt(cx: any)
-		if connection then
-			take(cx)
-			return
-		end
-		-- SQLite takes an empty file for a new database; Tern opens only files that exist.
-		local made, err = pcall(function()
-			if not tern.fs.exists(FILE) then
-				tern.fs.write(FILE, "")
-			end
-		end)
-		if not made then
-			done(nil, tostring(err), cx)
-			return
-		end
-		cx.db:open(FILE, { read_only = false }):next(function(db, failure, later)
-			if failure then
-				refused(failure, later)
-				return
-			end
-			connection = db
-			take(later)
-		end)
-	end
-	attempt(cx)
+	tern.fs.mkdir(tern.plugin.data)
+	db.open(FILE)
+	attempt()
+end
+
+-- Writes what is left and lets go of the file.
+function store.close()
+	db.close(if ready then gather() else nil)
+	ready = false
 end
 
 return store

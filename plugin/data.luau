@@ -35,6 +35,7 @@ data.work_ideas = {
 	{ id = "agents", text = "What are all my agents doing right now?", detail = "Looks through your tabs, changes nothing", icon = "users" },
 	{ id = "blocked", text = "Is any agent waiting for me?", detail = "Finds blocked agents and what they ask", icon = "list-checks" },
 	{ id = "tab", text = "Have a worker look through ~/Documents and tell me what is in there", detail = "One worker, changes nothing", icon = "terminal" },
+	{ id = "daily", text = "Every weekday at 9, check my projects for failing tests and tell me which broke", detail = "A routine; you approve it first", icon = "clock" },
 	{ id = "both", text = "Use two workers at once: one lists my 5 largest folders, the other finds outdated command line tools. Report on both.", detail = "Two workers, one report, changes nothing", icon = "files" },
 }
 

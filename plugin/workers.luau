@@ -1,7 +1,8 @@
 --!strict
 -- The agents a bot runs in Tern tabs, and the tools it runs them with. agent.luau offers the tools to omp and
--- window.luau passes each call and Tern's agent events here. Nothing polls: a worker that stops wakes its bot.
--- A `cx` works only inside the callback that got it, so every function takes one and none keeps it.
+-- host.luau passes each call and Tern's agent events here. Nothing polls: a worker that stops wakes its bot.
+-- A `cx` here is desk.hands: the window's, from afar. Each use of it waits for the window, so other things may happen
+-- meanwhile, and raises when no window is open.
 local tern = require("tern")
 local settings = require("./settings")
 
@@ -283,7 +284,7 @@ end
 
 -- A bot's workers ---------------------------------------------------------------------------------------------------
 
--- `saved` is what W.saved() gave in an earlier window; W.back() then finds out what became of the workers.
+-- `saved` is what W.saved() gave before a restart; W.back() then finds out what became of the workers.
 function workers.new(bot_id: string, bot_name: string, hooks: Hooks, saved: any): any
 	local W: any = {}
 	-- Copied: a list read from JSON can't be cloned later.
@@ -628,6 +629,9 @@ function workers.new(bot_id: string, bot_name: string, hooks: Hooks, saved: any)
 			return
 		end
 		local said = last_words(cx, ev.pane)
+		if not table.find(crew, w) then
+			return -- dealt with meanwhile
+		end
 		w.state, w.dialog = "asking", false
 		w.doing = if said then one_line(said, 120) else nil
 		event("finished", w.title .. (if ev.result == "failed" then " stopped with an error" else " ended its turn")
@@ -672,12 +676,12 @@ function workers.new(bot_id: string, bot_name: string, hooks: Hooks, saved: any)
 		hooks.changed()
 	end
 
-	-- For the next window.
+	-- For after a restart.
 	function W.saved(): any
 		return { crew = tern.json.array(table.clone(crew)), asked = asked, made = made, questions = questions }
 	end
 
-	-- The window is open again: which workers are still there. Tabs live on without a window.
+	-- A window is open again: which workers are still there. Tabs live on without a window.
 	local news: { string } = {}
 	local function gone(w: Worker, how: string)
 		drop(w)

@@ -1,6 +1,6 @@
 --!strict
 -- The models a bot can use: whatever this machine's omp offers. Asking omp takes about a second, so the list is kept
--- with the bots (store.luau) and asked for again once a window, when a model is about to be chosen.
+-- with the bots (store.luau) and asked for again when a model is about to be chosen, at most every few minutes.
 local tern = require("tern")
 
 local models = {}
@@ -107,13 +107,14 @@ function models.find(id: string?): Model
 	return { id = id, key = key_of(id), label = name, short = short_of(name), provider = "", icon = icon_of(id) }
 end
 
-local asked = false
--- Asks omp, once a window. `done` runs when there is a new list.
+local FRESH_S = 600
+local asked: number? = nil
+-- Asks omp, unless it just answered. `done` runs when there is a new list.
 function models.refresh(done: () -> ())
-	if asked then
+	if asked and os.time() - asked < FRESH_S then
 		return
 	end
-	asked = true
+	asked = os.time()
 	local launch = tern.plugin.dir .. "/bin/run.sh"
 	tern.process.run({ "/bin/sh", launch, "omp", "config", "get", "modelRoles", "--json" }, { timeout_ms = 30000 }, function(roles)
 		local ok, answer = pcall(tern.json.decode, roles.stdout)
@@ -126,7 +127,7 @@ function models.refresh(done: () -> ())
 				models.catalog = build(listed.models, default)
 				done()
 			else
-				asked = false
+				asked = nil
 				tern.log.warn("omp listed no models: status " .. r.status .. " " .. string.sub(r.stderr, -300))
 			end
 		end)

@@ -110,6 +110,10 @@ html:has(.plugin-mount[data-plugin='ompa'] .bots.on) #panel > .tn-stage { opacit
 
 /* The team list takes its room from the terminals, as Files does on the left. */
 html:has(.plugin-mount[data-plugin='ompa'] .bots-side:not(.out)) #panel > .tn-stage { margin-right: 288px !important; transition: opacity 0.2s var(--ease); }
+/* Tern's cards for agents that wait would lie on the list and take its clicks: they go beside it, and wait under the
+   bell while a bot's screen or the settings are open. */
+html:has(.plugin-mount[data-plugin='ompa'] .bots-side:not(.out)) #needs { transform: translateX(-288px); }
+html:has(.plugin-mount[data-plugin='ompa'] :is(.bots.on, .ompa-prefs)) #needs { display: none !important; }
 
 /* When Tern stops the panel for being too slow it draws its reason, Reload and Disable here, in the mount's own place:
    under the terminal. A card over it instead. */
@@ -659,6 +663,7 @@ html:has(.plugin-mount[data-plugin='ompa'] .bots-side:not(.out)) #panel > .tn-st
 
 	/* Character and Routines ------------------------------------------------------------------------------------- */
 
+	.bots-sink { position: absolute; top: 0; left: 0; width: 1px; height: 1px; padding: 0; border: 0; outline: none; opacity: 0; pointer-events: none; }
 	.bots-page { flex: 1 1 0; min-height: 0; overflow-y: auto; margin: 0 -24px; padding: 8px 24px 24px; scrollbar-width: thin; }
 	.bots-note { color: var(--t3); margin-bottom: 12px; }
 	.bots-card { border-radius: var(--r-card); background: var(--bg-4); box-shadow: inset 0 0 0 1px var(--l1); overflow: hidden; }
@@ -699,7 +704,7 @@ html:has(.plugin-mount[data-plugin='ompa'] .bots-side:not(.out)) #panel > .tn-st
 
 	.bots-table { border-radius: var(--r-card); background: var(--bg-4); box-shadow: inset 0 0 0 1px var(--l1); overflow: hidden; }
 	.bots-tr {
-		display: grid; grid-template-columns: minmax(0, 1fr) 150px 110px 96px; align-items: center; column-gap: 16px;
+		display: grid; grid-template-columns: minmax(0, 1fr) 150px 130px 132px; align-items: center; column-gap: 16px;
 		min-height: 44px; padding: 0 8px 0 14px; box-shadow: inset 0 1px 0 var(--l1);
 		&.head { min-height: 34px; box-shadow: none; color: var(--t3); font-size: 12px; }
 		&.paused .bots-td-what { color: var(--t3); }
@@ -708,7 +713,28 @@ html:has(.plugin-mount[data-plugin='ompa'] .bots-side:not(.out)) #panel > .tn-st
 	.bots-tr > span { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 	.bots-td-when, .bots-td-last { display: flex; align-items: center; gap: 6px; }
 	.bots-td-when .bots-ico, .bots-td-when .bots-ico svg { width: 13px; height: 13px; color: var(--t3); }
-	.bots-td-on { display: flex; justify-content: flex-end; }
+	.bots-td-on { display: flex; justify-content: flex-end; gap: 2px; }
+	.bots-rt-note { display: flex; align-items: center; gap: 8px; min-height: 28px; }
+	.bots-rt-form { margin-bottom: 14px; padding: 12px; display: flex; flex-direction: column; gap: 12px; animation: bots-rise 260ms var(--out) both; }
+	.bots-rt-what {
+		display: block; field-sizing: content; resize: none; width: 100%; min-height: 48px; max-height: 200px; padding: 4px 6px;
+		border: 0; outline: none; background: transparent; color: var(--t1); caret-color: var(--accent); font: 400 14px/20px var(--sans);
+		&::placeholder { color: var(--t3); }
+	}
+	.bots-rt-when { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+	.bots-rt-at { width: 72px; text-align: center; font-variant-numeric: tabular-nums; }
+	.bots-rt-every { width: 190px; }
+	.bots-rt-days { display: flex; gap: 4px; }
+	.bots-rt-day {
+		height: 28px; padding: 0 9px; border-radius: 14px; color: var(--t3); font-size: 12px; box-shadow: inset 0 0 0 1px var(--l2);
+		transition: background 0.15s var(--ease);
+		&:hover { background: var(--fill-1); }
+		&.on { color: white; background: var(--accent-fill); box-shadow: none; }
+	}
+	.bots-rt-foot { display: flex; align-items: center; gap: 8px; }
+	.bots-rt-foot > .bots-field-hint { flex: 1 1 0; }
+	.bots-btn.off { opacity: 0.45; }
+	.bots-btn.danger { color: white; background: var(--bad-fill); }
 	.bots-table-none { padding: 20px 14px; color: var(--t3); box-shadow: inset 0 1px 0 var(--l1); }
 	.bots-tone {
 		flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--t4);

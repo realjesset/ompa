@@ -12,9 +12,11 @@ settings.defaults = {
 	enter = true, -- Enter in an empty message allows the step that waits
 	steps = 3, -- how many of a long run of steps show
 	motion = true,
+	phone = true, -- a chat block for each bot, which the phone app shows
 	-- Notifications, while Tern is in the background
 	tell_needs = true,
 	tell_done = false,
+	tell_routine = true,
 	tell_sound = true,
 	-- What a new bot starts with
 	bot_model = "", -- "" is omp's default

@@ -8,7 +8,8 @@ local history = require("history")
 local cards = {}
 
 local TOOL_ICONS: { [string]: string } = { read = "doc", edit = "pen", write = "pen", bash = "terminal", grep = "search", glob = "search",
-	workers = "terminal", worker_start = "terminal", worker_read = "eye", worker_reply = "pen", worker_done = "check", ask_user = "users", task = "users" }
+	workers = "terminal", worker_start = "terminal", worker_read = "eye", worker_reply = "pen", worker_done = "check", ask_user = "users", task = "users",
+	routine_add = "clock", routine_list = "clock", routine_remove = "clock" }
 
 -- Tool rows ---------------------------------------------------------------------------------------------------------
 
@@ -153,7 +154,7 @@ end
 
 -- Work in other tabs ------------------------------------------------------------------------------------------------
 
-local EVENT_ICONS: { [string]: string } = { started = "terminal", reused = "repeat", question = "help", finished = "eye", done = "check", failed = "warn", closed = "x" }
+local EVENT_ICONS: { [string]: string } = { started = "terminal", reused = "repeat", question = "help", finished = "eye", done = "check", failed = "warn", closed = "x", routine = "clock" }
 local ENDED: { [string]: boolean } = { done = true, failed = true, closed = true }
 
 -- Something that happened to a worker: one quiet line between the messages.

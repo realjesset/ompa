@@ -1,7 +1,7 @@
 --!strict
 -- The team list the toolbar's Bots button slides in beside the terminals, and the screen a bot opens over them.
--- window.luau owns the team and sends this bundle a model; what you type (the draft, the picker's query,
--- the SOUL.md being edited, the New bot fields) stays here and reaches the controller only when sent.
+-- host.luau owns the team and window.luau hands this bundle its model; what you type (the draft, the picker's query,
+-- the SOUL.md being edited, the New bot and routine fields) stays here and reaches the controller only when sent.
 local kit = tern.kit
 -- Loaded one at a time (`load`), most of them when a bot's screen first opens. Tern gives each call here 50 ms by the
 -- clock and stops the panel past that, which loading all of them at once can outlast while the machine is busy.
@@ -10,6 +10,9 @@ local history: any, chat: any, picker: any, composer: any, pages: any
 local prefs: any
 
 local ROOT = "bots"
+-- An unseen field, for screens with nothing to type in: focus holds only on a field, and without it what is typed there
+-- would go to the terminal behind.
+local SINK = "bots/sink"
 local IDLE_MS = 60000 -- a screen closed this long is taken down
 local view = kit.view()
 
@@ -31,6 +34,8 @@ local S: any = {
 	source = nil, -- the SOUL.md text being edited
 	soul_rev = 0, -- counts the texts the Character card has shown
 	form = nil, -- the New bot fields
+	routine = nil, -- the routine being written (pages.luau)
+	sure = nil, -- the routine whose Delete waits for a second click
 	prefs = nil, -- the open settings: { page, query, sure }
 	entering = false, -- Enter went down in the composer
 	focus = nil, -- the node that last held focus, as `focusin` said
@@ -160,8 +165,8 @@ local function absent(list: any, why: string?)
 	local held = why == "locked"
 	kit.el(box, "t", "div", { class = "bots-absent-title", text = if held then "Open in another window" else "Couldn't open your bots" })
 	kit.el(box, "d", "div", { class = "bots-absent-text",
-		text = if held then "Your bots run in one Tern window at a time. Use them there, or close it and try again." else why })
-	parts.button(box, "retry", "Try again", "sm", function(ui)
+		text = if held then "Your bots show in one Tern window at a time. Use them there, or bring them here." else why })
+	parts.button(box, "retry", if held then "Show them here" else "Try again", "sm", function(ui)
 		S.send(ui, "retry", "")
 	end)
 end
@@ -240,8 +245,10 @@ local function resting(): string
 		return chat.draft(model.sel)
 	elseif model.tab == "soul" and model.soul.editing and not model.bots[model.sel].group then
 		return pages.SOURCE
+	elseif model.tab == "routines" and S.routine then
+		return pages.ROUTINE
 	end
-	return ROOT
+	return SINK
 end
 
 -- Puts focus on `key`, wherever it is now.
@@ -253,7 +260,13 @@ local function grab(ui: any, key: string)
 	end
 end
 
--- Takes focus back if a press or click in the panel sent it to the terminal: to the control that had it,
+-- Whether `key` is a field. Focus put back on a button does not hold: the keys would go to the terminal.
+local function is_field(key: string): boolean
+	return key == SINK or string.find(key, "/draft%-[^/]*$") ~= nil or string.find(key, "/f%-[^/]*/in$") ~= nil or string.find(key, "/form/what$") ~= nil
+		or string.find(key, "/form/when/at$") ~= nil or string.find(key, "/find/q$") ~= nil or string.find(key, "/doc/src$") ~= nil
+end
+
+-- Takes focus back if a press or click in the panel sent it to the terminal: to the field that had it,
 -- or to where typing goes when that was nothing in particular.
 local function check(ui: any)
 	if not S.out or not (S.model.open or S.prefs) or S.menu then
@@ -261,7 +274,7 @@ local function check(ui: any)
 	end
 	local held: string? = S.focus
 	-- The model picker has one place for keys, its search field: its slider can't hold focus.
-	local inside = held ~= nil and held ~= ROOT and view.has(held) and (S.prefs == nil or string.sub(held, 1, #prefs.ROOT) == prefs.ROOT)
+	local inside = held ~= nil and is_field(held) and view.has(held) and (S.prefs == nil or string.sub(held, 1, #prefs.ROOT) == prefs.ROOT)
 	grab(ui, if not S.picker and held and inside then held else resting())
 end
 
@@ -316,6 +329,9 @@ local function back(ui: any)
 		S.send(ui, "cancel", "")
 	elseif model.soul.editing then
 		S.send(ui, "discard", "")
+	elseif S.routine then
+		S.routine = nil
+		S.redraw(ui)
 	end
 end
 
@@ -378,6 +394,9 @@ local function draw(ui: any)
 			},
 		})
 		kit.style(shell, parts.LOOK)
+		if model.open then
+			kit.field(shell, "sink", { class = "bots-sink", tabindex = "-1", ["aria-label"] = bot.name, value = "" })
+		end
 		if S.drawn then
 			local col = kit.el(shell, "main", "div", { class = "bots-main" })
 			head(col, bot)
@@ -405,40 +424,16 @@ local function draw(ui: any)
 	end)
 end
 
-local function under(key: string, prefix: string): boolean
-	return string.sub(key, 1, #prefix) == prefix
-end
-
--- Whether the node holding focus is certain to be in the tree the next pass declares.
-local function survives(key: string): boolean
-	local model = S.model
-	if key == ROOT then
-		return true
-	elseif S.prefs then
-		return key == prefs.SEARCH
-	elseif key == chat.draft(model.sel) then
-		return model.tab == "chat"
-	elseif key == pages.SOURCE then
-		return resting() == pages.SOURCE
-	elseif under(key, "bots/new/") then
-		return model.form ~= nil and S.form ~= nil
-	elseif under(key, "bots/models/") then
-		return S.picker ~= nil and model.tab == "chat" and not model.form and not under(key, "bots/models/main/list/")
-	end
-	return false
-end
-
--- Draws the model. A removed node must not take focus out of the panel with it: before a pass that may remove
--- the node holding focus, focus parks on the panel itself, and returns to the node if the pass kept it.
+-- Draws the model. When that removes the node holding focus, Tern gives the keys to the terminal behind: they come
+-- back to where typing goes. A node that stays is left alone, for focus set anew from here does not hold.
 local function render(ui: any)
 	local held: string? = S.focus
-	local parked = (S.model.open or S.prefs) and not S.out and held ~= nil and not survives(held)
-	if parked then
-		ui.focus(if S.prefs and view.has(prefs.ROOT) then prefs.ROOT else ROOT)
-	end
+	-- One of Tern's menus has the keys itself, and gives them back when it closes.
+	local inside = (S.model.open or S.prefs) and not S.menu and not S.out and held ~= nil
 	draw(ui)
-	if parked and held and view.has(held) then
-		ui.focus(held)
+	if inside and held and not view.has(held) then
+		S.out = true
+		grab(ui, resting())
 	end
 end
 
@@ -517,6 +512,9 @@ local function take(ui: any, model: any)
 	end
 	if not model.open or model.tab ~= "chat" or (was and was.sel ~= model.sel) then
 		S.picker, S.cheer, S.context = nil, nil, nil
+	end
+	if not model.open or model.tab ~= "routines" or (was and was.sel ~= model.sel) then
+		S.routine, S.sure = nil, nil
 	end
 	if not model.open and not S.prefs then
 		S.focus, S.out, S.menu = nil, true, false
