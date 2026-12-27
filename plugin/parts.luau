@@ -337,7 +337,7 @@ function parts.meta(model: any, bot: any): string
 		local names = parts.faces(model, bot) :: { string }
 		return if #names == 0 then "No members" else table.concat(names, ", ")
 	end
-	return bot.role .. " · " .. bot.model_short
+	return bot.role .. " · " .. bot.model_short .. (if bot.where then " · " .. bot.where else "")
 end
 
 local MONTHS = { "January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December" }

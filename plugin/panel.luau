@@ -600,17 +600,16 @@ local busy = false
 local function load(ui: any)
 	local name = table.remove(to_load, 1)
 	if name then
-		require(name)
-		if #to_load == 0 then
-			shots, parts = require("shots"), require("parts")
-			if screen then
-				history, chat, picker, tagger = require("history"), require("chat"), require("picker"), require("tagger")
-				composer, pages = require("composer"), require("pages")
-			end
-			if paged then
-				prefs = require("prefs")
-			end
-		end
+		local module = require(name)
+		if name == "shots" then shots = module
+		elseif name == "parts" then parts = module
+		elseif name == "history" then history = module
+		elseif name == "chat" then chat = module
+		elseif name == "picker" then picker = module
+		elseif name == "tagger" then tagger = module
+		elseif name == "composer" then composer = module
+		elseif name == "pages" then pages = module
+		elseif name == "prefs" then prefs = module end
 	else
 		take(ui, table.remove(late, 1))
 	end

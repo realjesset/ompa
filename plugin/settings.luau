@@ -23,6 +23,11 @@ settings.defaults = {
 	bot_effort = "medium",
 	bot_access = data.access[1],
 	bot_mode = "tabs",
+	bot_place = "own",
+	bot_setup = true, -- its own model furnishes its space right after it is made
+	-- Getting better
+	learn = "auto", -- saving skills and tools: "auto", "ask" or "off"
+	evolve = true, -- bots may offer changes to ompa's own code
 	-- Workers
 	most = 12,
 	reuse = true,
@@ -46,7 +51,7 @@ end
 local worker_efforts = ids(data.efforts)
 worker_efforts[""] = true
 local CHOICES: { [string]: { [string]: boolean } } =
-	{ bot_effort = ids(data.efforts), bot_access = ids(data.access), bot_mode = ids(data.modes), worker_effort = worker_efforts }
+	{ bot_effort = ids(data.efforts), bot_access = ids(data.access), bot_mode = ids(data.modes), bot_place = ids(data.places), learn = { auto = true, ask = true, off = true }, worker_effort = worker_efforts }
 
 local changed: { [string]: any } = {}
 

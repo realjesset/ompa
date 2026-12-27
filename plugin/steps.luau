@@ -3,6 +3,7 @@
 -- card. Arguments arrive as the model wrote them, before omp checks them, so nothing here trusts their types.
 local routines = require("./routines")
 local settings = require("./settings")
+local grow = require("./grow")
 
 local steps = {}
 
@@ -59,6 +60,10 @@ function steps.when(args: any): string
 	return if when then routines.label(when) else "No valid time"
 end
 
+local BROWSING: { [string]: string } = { open = "Open page", read = "Read page", look = "Look at page", click = "Click", fill = "Fill in", press = "Press key",
+	scroll = "Scroll", back = "Go back", screenshot = "Take a picture", close = "Close page" }
+-- What a yes to these changes stays that way, so their cards don't say “once”.
+local LASTING: { [string]: boolean } = { folder_open = true, space_move = true, ompa_apply = true, skill_save = true, tool_save = true }
 local REPLY_TITLES: { [string]: string } = { answer = "Answer worker", correction = "Correct worker", next = "Give next task" }
 
 -- The title and target of a call to one of workers.luau's tools or to omp's `task`; nil for any other tool.
@@ -95,6 +100,30 @@ local function describe_work(bot: any, name: string, args: any): (string?, strin
 		return if #names == 1 then "Add a bot" else "Add " .. #names .. " bots", table.concat(names, ", ")
 	elseif name == "group_create" then
 		return "Open a group", str(args.name)
+	elseif name == "folder_open" then
+		return if args.write == true then "Change files in a folder" else "Look into a folder", str(args.path)
+	elseif name == "deliver" then
+		return "Put on your Mac", str(args.to)
+	elseif name == "space_setup" then
+		return "Set up its space", str(args.summary)
+	elseif name == "space_move" then
+		return if args.to == "mac" then "Work on your Mac itself" elseif args.to == "container" then "Work only in a container" else "Work in its own space", ""
+	elseif name == "browser" then
+		return BROWSING[str(args.action)] or "Browse", str(args.target)
+	elseif name == "my_tool" or name == "skill_read" then
+		return if name == "my_tool" then "Run its tool" else "Look up a skill", str(args.name)
+	elseif name == "skill_save" or name == "tool_save" then
+		return if name == "tool_save" then "Make a tool" else "Remember how", str(args.about)
+	elseif name == "learned_remove" then
+		return "Forget", str(args.name)
+	elseif name == "ompa_source" then
+		return "Get ompa's code", ""
+	elseif name == "ompa_check" then
+		return "Check the change", ""
+	elseif name == "ompa_changes" then
+		return "Look at your changes to ompa", ""
+	elseif name == "ompa_apply" then
+		return "Change ompa", str(args.title)
 	elseif name == "routine_add" then
 		return "Add routine", steps.when(args)
 	elseif name == "routine_list" then
@@ -117,7 +146,9 @@ function steps.jobs(name: string, args: any): { any }?
 		local out = {}
 		for _, b in tables(args.bots) do
 			local access = str(b.access)
-			table.insert(out, { title = str(b.name), task = str(b.job) .. "\n" .. str(b.voice), where = string.lower(if access == "" then settings.get("bot_access") else access) })
+			local location = if b.place == "mac" or b.place == "container" or b.place == "own" then b.place else settings.get("bot_place")
+			table.insert(out, { title = str(b.name), task = str(b.job) .. "\n" .. str(b.voice), where = string.lower(if access == "" then settings.get("bot_access") else access)
+				.. (if location == "mac" then " · on this Mac" elseif location == "container" then " · container only" else " · in a space of its own") })
 		end
 		return out
 	elseif name ~= "worker_start" then
@@ -133,7 +164,25 @@ end
 
 -- All of what a call would do, for its approval card; omp's wording shortens it or leaves it out.
 function steps.whole(bot: any, name: string, args: any): string?
-	if name == "worker_reply" then
+	local grown = grow.whole(name, args)
+	if grown then
+		return grown
+	elseif name == "folder_open" then
+		return str(args.path) .. "\n" .. (if args.write == true then "To read AND CHANGE: it works on the originals." else "To read only.") .. "\nStays open until you close it in the settings.\n\n" .. str(args.why)
+	elseif name == "deliver" then
+		return str(args.from) .. "\nto " .. str(args.to) .. (if args.replace == true then "\nReplaces what is there; the old one goes to the Trash." else "")
+	elseif name == "space_move" then
+		return (if args.to == "mac"
+			then "From now on it works with your real files and programs. It asks before each change, as its permissions say."
+			elseif args.to == "container" then "From now on its commands and browser run in a container. A container app is required."
+			else "From now on it works in a space of its own and sees your files only where you open a folder.") .. "\n\n" .. str(args.why)
+	elseif name == "space_setup" then
+		return str(args.script)
+	elseif name == "browser" then
+		return str(args.action) .. " " .. str(args.target) .. "\n" .. str(args.text)
+	elseif name == "write" or name == "edit" then
+		return str(args.path) .. "\n\n" .. (if name == "write" then str(args.content) else str(args.old) .. "\n→\n" .. str(args.new))
+	elseif name == "worker_reply" then
 		return "To " .. worker_title(bot, args) .. "\n\n" .. str(args.text)
 	elseif name == "worker_done" then
 		return worker_title(bot, args) .. ": " .. str(args.result) .. (if args.close then ", close its tab" else "")
@@ -179,7 +228,7 @@ end
 function steps.describe(bot: any, name: string, args: any): any
 	local own, on = describe_work(bot, name, args)
 	if own then
-		return { name = name, title = own, target = one_line(on, 300), targetKind = "text", status = "running" }
+		return { name = name, title = own, target = one_line(on, 300), targetKind = "text", status = "running", lasting = LASTING[name] }
 	end
 	local target, kind = "", "path"
 	if type(args.command) == "string" then

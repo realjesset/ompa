@@ -343,6 +343,7 @@ local function payload(S: any, f: any): string
 		'"model":' .. quoted(f.model),
 		'"access":' .. quoted(f.access),
 		'"mode":' .. quoted(f.mode),
+		'"place":' .. quoted(f.place),
 	}, ",") .. "}"
 end
 
@@ -459,12 +460,22 @@ function pages.dialog(S: any, shell: any)
 		S.redraw(ui)
 	end)
 	mfoot()
+	local places = {}
+	for _, p in model.places do
+		table.insert(places, { id = p.id, label = p.label, icon = p.icon })
+	end
+	local pbox, pfoot = field("place", "Where it works", parts.find(model.places, f.place).detail .. ".")
+	kit.select(pbox, "in", S.menu_props("bots-select", "Where it works"), places, f.place, function(ui, id)
+		f.place = id
+		S.redraw(ui)
+	end)
+	pfoot()
 	local ways = {}
 	for _, m in model.modes do
 		table.insert(ways, { id = m.id, label = m.label, icon = m.icon })
 	end
-	local wbox, wfoot = field("mode", "How it works", parts.find(model.modes, f.mode).detail)
-	kit.select(wbox, "in", S.menu_props("bots-select", "How it works"), ways, f.mode, function(ui, id)
+	local wbox, wfoot = field("mode", "Bigger work", parts.find(model.modes, f.mode).detail)
+	kit.select(wbox, "in", S.menu_props("bots-select", "Bigger work"), ways, f.mode, function(ui, id)
 		f.mode = id
 		S.redraw(ui)
 	end)
@@ -473,7 +484,7 @@ function pages.dialog(S: any, shell: any)
 	for _, a in model.access do
 		table.insert(levels, { id = a, label = a })
 	end
-	local abox, afoot = field("access", "Permissions", "Bots work across your whole machine, so risky steps ask you first.")
+	local abox, afoot = field("access", "Permissions", if f.place == "mac" then "What it may do on your Mac without asking." else "In its own space it does what it likes; what leaves it always asks.")
 	kit.select(abox, "in", S.menu_props("bots-select", "Permissions"), levels, f.access, function(ui, id)
 		f.access = id
 		S.redraw(ui)
@@ -487,7 +498,7 @@ end
 function pages.blank(model: any): any
 	local chosen = model.settings
 	local model_id = if chosen.bot_model ~= "" then chosen.bot_model else model.default_model or (if model.models[1] then model.models[1].id else "")
-	return { kind = "bot", members = {}, name = "", job = "", voice = "", model = model_id, access = chosen.bot_access, mode = chosen.bot_mode }
+	return { kind = "bot", members = {}, name = "", job = "", voice = "", model = model_id, access = chosen.bot_access, mode = chosen.bot_mode, place = chosen.bot_place }
 end
 
 return pages

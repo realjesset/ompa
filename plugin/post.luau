@@ -867,6 +867,7 @@ local CREATE = tool("bot_create", "Add bots to the user's team, when the user as
 				job = text("Its one job, two to six words, such as “Reviews code for security holes”"),
 				voice = text("How it talks and works, one to three sentences. Starts its character"),
 				access = { type = "string", enum = { "Ask before writes", "Ask for everything", "Read only" }, description = "Read only for a bot that only looks and reports. Default: ask before writes" },
+				place = { type = "string", enum = { "own", "container", "mac" }, description = "Use `container` when explicitly requested, `mac` for the Mac itself, and `own` for automatic isolation" },
 			},
 			required = { "name", "job", "voice" },
 			additionalProperties = false,
@@ -1024,7 +1025,7 @@ local run: { [string]: (id: string, bot: any, args: any) -> (string, boolean?) }
 	bot_create = function(id, bot, args)
 		local out, names, failed = {}, {}, 0
 		for k, f in if type(args.bots) == "table" then args.bots else {} do
-			local fresh, why = hooks.make_bot({ name = str(f.name), job = str(f.job), voice = str(f.voice), access = f.access })
+			local fresh, why = hooks.make_bot({ name = str(f.name), job = str(f.job), voice = str(f.voice), access = f.access, place = f.place })
 			if fresh then
 				local b = hooks.bots()[fresh]
 				table.insert(names, b.name)
@@ -1037,7 +1038,7 @@ local run: { [string]: (id: string, bot: any, args: any) -> (string, boolean?) }
 		if #names > 0 then
 			local list = if #names == 1 then names[1] else table.concat(names, ", ", 1, #names - 1) .. " and " .. names[#names]
 			push(bot, { from = id, time = now(), event = "joined", text = list .. " joined the team" })
-			table.insert(out, "The user finds them in the bot list. They start working when somebody writes to them: you can, with bot_message.")
+			table.insert(out, "The user finds them in the bot list. Each sets itself up now and says hello in its own chat. Write to them with bot_message.")
 		end
 		hooks.changed()
 		return table.concat(out, "\n"), #names == 0

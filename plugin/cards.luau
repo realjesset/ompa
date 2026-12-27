@@ -75,7 +75,7 @@ local function tool(S: any, parent: any, key: string, t: any, at: string)
 		parts.button(foot, "deny", "Deny", "quiet", function(ui)
 			S.send(ui, "deny", at)
 		end)
-		parts.button(foot, "allow", if #jobs > 1 then "Allow all " .. #jobs else "Allow once", "accent", function(ui)
+		parts.button(foot, "allow", if #jobs > 1 then "Allow all " .. #jobs elseif t.lasting then "Allow" else "Allow once", "accent", function(ui)
 			S.cheer = S.model.sel
 			S.send(ui, "allow", at)
 		end, nil, if S.model.settings.enter then { "⏎" } else nil)
@@ -101,7 +101,7 @@ local function tool(S: any, parent: any, key: string, t: any, at: string)
 		kit.el(tail, "note", "span", { text = t.note })
 	end
 	if t.approved == "once" then
-		kit.el(tail, "ok", "span", { text = "Allowed once" })
+		kit.el(tail, "ok", "span", { text = if t.lasting then "Allowed" else "Allowed once" })
 	elseif t.approved == "denied" then
 		kit.el(tail, "no", "span", { class = "del", text = "Denied" })
 	end
@@ -156,7 +156,7 @@ end
 
 -- Work in other tabs ------------------------------------------------------------------------------------------------
 
-local EVENT_ICONS: { [string]: string } = { started = "terminal", reused = "repeat", question = "help", finished = "eye", done = "check", failed = "warn", closed = "x", routine = "clock", joined = "users", paused = "pause" }
+local EVENT_ICONS: { [string]: string } = { started = "terminal", reused = "repeat", question = "help", finished = "eye", done = "check", failed = "warn", closed = "x", routine = "clock", joined = "users", paused = "pause", space = "box", learned = "sparkle", changed = "pen" }
 local ENDED: { [string]: boolean } = { done = true, failed = true, closed = true }
 
 -- Something that happened to a worker: one quiet line between the messages.

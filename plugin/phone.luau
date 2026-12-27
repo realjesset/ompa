@@ -83,7 +83,7 @@ local function tool(i: number, j: number, t: any): any
 	return ui.node("tool", {
 		key = "t" .. i .. "-" .. j, name = LIKE[t.name] or t.name, title = t.title, target = t.target, targetKind = t.targetKind, status = t.status, took = t.took,
 		frame = if asks then "card" else "inline", approved = t.approved, note = t.note,
-		ask = if asks then { allow = if #jobs > 1 then "Allow all " .. #jobs else "Allow once", always = false } else nil,
+		ask = if asks then { allow = if #jobs > 1 then "Allow all " .. #jobs elseif t.lasting then "Allow" else "Allow once", always = false } else nil,
 	}, body)
 end
 

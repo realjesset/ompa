@@ -94,7 +94,6 @@ function souls.starter(name: string, job: string, voice: string, access: string)
 		"",
 		"## Identity",
 		"You are " .. name .. ". One job: " .. one_job,
-		"You work across this whole machine: projects, apps, files and system settings. You have no home folder; go where the task is.",
 		"",
 		"## Style",
 		style,

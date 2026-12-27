@@ -9,6 +9,7 @@ local agent = {}
 local HOME = tern.getenv("HOME") or "/"
 local MAIN_TERN = tern.plugin.dir .. "/bin/main-tern"
 local MESSENGER = HOME .. "/.omp/agent/skills/herdr-message/scripts/herdr-msg.ts"
+local OWN_TOOLS = "todo,web_search" -- what omp itself brings to a bot in a space of its own; the rest is place.luau's
 local TOOLS = "read,grep,glob,bash,edit,write,todo,web_search"
 local LOOK_TOOLS = "read,grep,glob,todo,web_search"
 local EVENTS = { "agent_start", "agent_end", "message_start", "message_update", "message_end", "tool_execution_start", "tool_execution_end" }
@@ -40,7 +41,9 @@ export type Options = {
 	tools: { any }, -- host tools: omp offers them, `hooks.call` runs them
 	approval: { [string]: string },
 	window: string, -- the window `tern` commands mean
-	team: string, -- the other bots, for its instructions
+	team: string, -- where it works, what is learned and the other bots, for its instructions
+	own: boolean, -- it works in a space of its own: omp gets no way to reach the Mac
+	container: boolean, -- even web searches use the browser inside the container
 }
 
 export type Helper = { id: string, title: string, state: "working" | "done" | "failed", doing: string? }
@@ -104,7 +107,11 @@ function agent.start(id: string, opts: Options, hooks: Hooks): any
 	tern.fs.mkdir(dir .. "/sessions")
 	tern.fs.write(dir .. "/omp.json", overlay(opts.access, opts.approval))
 	local guide = tern.fs.read("guide.md")
-	if not tern.fs.exists(MESSENGER) then
+	guide = string.gsub(guide, if opts.own then "{mac}.-{/mac}" else "{own}.-{/own}", "")
+	guide = string.gsub(guide, "{/?%a+}", function(mark)
+		return if mark == "{main_tern}" then nil else ""
+	end)
+	if not opts.own and not tern.fs.exists(MESSENGER) then
 		-- No Herdr on this machine: its chapter would name commands that are not there.
 		guide = string.gsub(guide, "## Herdr.-\n(## )", "%1")
 	end
@@ -113,7 +120,7 @@ function agent.start(id: string, opts: Options, hooks: Hooks): any
 		return MAIN_TERN
 	end)
 	tern.fs.write(dir .. "/prompt.md", opts.soul .. "\n\n" .. guide .. "\n\n" .. opts.team)
-	local tools = if opts.access == "Read only" then LOOK_TOOLS elseif opts.mode == "inside" then TOOLS .. ",task" else TOOLS
+	local tools = if opts.container then "todo" elseif opts.own then OWN_TOOLS elseif opts.access == "Read only" then LOOK_TOOLS elseif opts.mode == "inside" then TOOLS .. ",task" else TOOLS
 
 	local self: any = { alive = true }
 	local child: any
@@ -256,11 +263,15 @@ function agent.start(id: string, opts: Options, hooks: Hooks): any
 
 	local argv = {
 		"/bin/sh", LAUNCH,
-		"omp", "--mode", "rpc", "--cwd", HOME, "--allow-home",
+		-- omp takes settings and hooks from the folder it starts in, so that is never one a bot writes to.
+		"omp", "--mode", "rpc", "--cwd", if opts.own then dir else HOME, "--allow-home",
 		"--config", dir .. "/omp.json", "--approval-mode", "always-ask", "--tools", tools,
 		"--no-extensions", "--session-dir", dir .. "/sessions", "--session-id", opts.session,
 		"--append-system-prompt", dir .. "/prompt.md", "--thinking", opts.effort,
 	}
+	if opts.own then
+		table.insert(argv, "--no-tools") -- nothing but `--tools`: no MCP servers or tools of the user's
+	end
 	if opts.model then
 		table.insert(argv, "--model")
 		table.insert(argv, opts.model)
@@ -313,8 +324,12 @@ function agent.start(id: string, opts: Options, hooks: Hooks): any
 		end
 	end
 	-- Answers a `hooks.call`.
-	function self.result(request: string, text: string, failed: boolean?)
-		write({ type = "host_tool_result", id = request, result = { content = { { type = "text", text = text } } }, isError = failed })
+	function self.result(request: string, text: string, failed: boolean?, image: any?)
+		local content = { { type = "text", text = text } :: any }
+		if image then
+			table.insert(content, image)
+		end
+		write({ type = "host_tool_result", id = request, result = { content = content }, isError = failed })
 	end
 	-- Ends it for good: no hook is called any more.
 	function self.stop()

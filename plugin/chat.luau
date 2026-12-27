@@ -265,6 +265,11 @@ local function transcript(S: any, col: any, bot: any)
 end
 
 -- What a bot with no messages opens with.
+-- The bot that runs the agents in the user's tabs: the first of the team.
+local function model_first(S: any, bot: any): boolean
+	return S.model.bots[S.model.order[1]] == bot
+end
+
 local function welcome(S: any, col: any, bot: any)
 	local box = kit.el(col, "welcome", "div", { class = "bots-welcome" })
 	parts.avatar(box, "av", bot.name, "xl", parts.faces(S.model, bot))
@@ -281,9 +286,10 @@ local function welcome(S: any, col: any, bot: any)
 	end
 	kit.el(box, "t", "div", { class = "bots-welcome-title", text = bot.name .. " is ready" })
 	kit.el(box, "d", "div", { class = "bots-welcome-text",
-		text = if bot.live then "Say what you want done. It gives the work to your agents, checks it, and asks you only what is your call." else "It works across your whole machine: projects, apps, files and system. Risky steps ask you first." })
+		text = if bot.live then (if bot.place == "mac" then "Say what you want done. It works on this Mac, and asks you before it changes anything."
+			else "Say what you want done. It works in a space of its own, so nothing of yours can break, and asks you when it needs a folder.") else "It works across your whole machine: projects, apps, files and system. Risky steps ask you first." })
 	local ideas = kit.el(box, "ideas", "div", { class = "bots-ideas" })
-	for _, idea in if bot.live then S.model.work_ideas else S.model.ideas do
+	for _, idea in if not bot.live then S.model.ideas elseif bot.place == "mac" or model_first(S, bot) then S.model.work_ideas else S.model.own_ideas do
 		local text = idea.text
 		local card = kit.button(ideas, idea.id, { class = "bots-idea", on = { click = function(ui)
 			S.send(ui, "send", text)

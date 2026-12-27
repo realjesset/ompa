@@ -9,6 +9,7 @@
 --   steps.luau    how tool calls read            images.luau   pictures in the composer
 --   models.luau   omp's models                   souls.luau    each bot's SOUL.md
 --   settings.luau the plugin's own settings
+--   place.luau    where a bot works              grow.luau     what the bots learn, and changes to ompa itself
 -- Bots marked `live` are real and saved. The others are samples.luau's, off unless asked for: every action on them
 -- changes sample state only.
 local tern = require("tern")
@@ -27,6 +28,8 @@ local post = require("./post")
 local tags = require("./tags")
 local desk = require("./desk")
 local phone = require("./phone")
+local place = require("./place")
+local grow = require("./grow")
 
 local push, touch, one_line = talk.push, talk.touch, steps.one_line
 
@@ -139,6 +142,25 @@ local function toggle_model(): any
 	return { on = state.on, waiting = waiting, unread = unread }
 end
 
+local spaces: { [string]: any } = {} -- [bot id] = place.info: files, so read once
+
+local function space(id: string): any
+	spaces[id] = spaces[id] or place.info(id)
+	return spaces[id]
+end
+
+-- Where the bot works, for the line under its name.
+local function where(id: string, bot: any): string?
+	if not bot.live or bot.group then
+		return nil
+	end
+	if bot.place == "mac" then
+		return "on this Mac"
+	end
+	local label = space(id).label
+	return if bot.place == "container" and (not label or label == "macOS sandbox") then "container required" else label or "own space"
+end
+
 -- What the panel draws of each bot, without its conversation.
 local function summaries(): any
 	local out = {}
@@ -146,7 +168,7 @@ local function summaries(): any
 		local m = models.find(b.model)
 		out[id] = { tag = if b.live then tags.of(b.name) else nil, stuck = if b.live and b.group then post.stuck(id) else nil, topic = b.topic,
 			name = b.name, role = b.role, group = b.group, members = b.members, model = m.id, model_label = m.label, model_short = m.short,
-			effort = b.effort, access = b.access, status = b.status, unread = b.unread, last = b.last, time = b.time, day = b.day,
+			effort = b.effort, access = b.access, place = b.place, where = where(id, b), status = b.status, unread = b.unread, last = b.last, time = b.time, day = b.day,
 			working = b.working, ctx = b.ctx, live = b.live, asking = needs_you(b), questions = #b.questions,
 			workers = if b.crew then b.crew.rows() else {}, mode = b.mode, count = b.n }
 	end
@@ -162,7 +184,7 @@ local function fixed(): any
 	end
 	fixed_due = false
 	return { models = tern.json.array(models.catalog.models), providers = tern.json.array(models.catalog.providers), default_model = models.catalog.default,
-		efforts = data.efforts, access = data.access, modes = data.modes, ideas = data.ideas, work_ideas = data.work_ideas }
+		efforts = data.efforts, access = data.access, modes = data.modes, places = data.places, own_ideas = data.own_ideas, ideas = data.ideas, work_ideas = data.work_ideas }
 end
 
 local function panel_model(): any
@@ -173,10 +195,19 @@ local function panel_model(): any
 	if state.soul.text then
 		leaves.soul = { kind = "markdown", text = state.soul.text }
 	end
+	local open = nil
+	if state.prefs then
+		open = { page = state.prefs, defaults = settings.defaults, version = settings.version, data = tern.plugin.data, grow = grow.rows(), spaces = {} }
+		for id, b in state.bots do
+			if b.live and not b.group then
+				open.spaces[id] = space(id)
+			end
+		end
+	end
 	return {
 		ready = true,
 		settings = settings.values(),
-		prefs = if state.prefs then { page = state.prefs, defaults = settings.defaults, version = settings.version, data = tern.plugin.data } else nil,
+		prefs = open,
 		on = state.on,
 		open = state.open,
 		sel = state.sel,
@@ -360,7 +391,7 @@ local function start(id: string): any
 	local bot = state.bots[id]
 	local reply: number? = nil -- the message being written
 	local calls: { [string]: any } = {} -- [tool call id] = { i, tool, at }
-	local requests: { [string]: boolean } = {} -- calls to our own tools omp still waits for
+	local requests: { [string]: (() -> ()) | boolean } = {} -- calls to our own tools omp still waits for, and what stops each
 	local mode = bot.mode or "tabs"
 
 	local function writing(): number
@@ -396,12 +427,17 @@ local function start(id: string): any
 		return i
 	end
 	local began: { [number]: number } = {} -- [message] = when its first step started
-	local tools = table.clone(workers.tools(mode, bot.access))
+	local worker_access = if bot.place == "container" then "Read only" else bot.access
+	local tools = table.clone(workers.tools(mode, worker_access))
 	table.move(routines.tools(), 1, #routines.tools(), #tools + 1, tools)
 	local own = post.tools(bot.access)
 	table.move(own, 1, #own, #tools + 1, tools)
-	local approval = table.clone(workers.approval(mode, bot.access))
-	for _, more in { routines.approval, post.approval(bot.access) } do
+	local workspace = { place = bot.place, access = bot.access, name = bot.name }
+	local approval = table.clone(workers.approval(mode, worker_access))
+	for _, theirs in { place.tools(workspace), grow.tools(workspace) } do
+		table.move(theirs, 1, #theirs, #tools + 1, tools)
+	end
+	for _, more in { routines.approval, post.approval(bot.access), place.approval(workspace), grow.approval(workspace) } do
 		for name, how in more do
 			approval[name] = how
 		end
@@ -427,7 +463,9 @@ local function start(id: string): any
 		tools = tools,
 		approval = approval,
 		window = desk.key() or "",
-		team = post.roster(id),
+		team = place.about(id, bot) .. "\n\n" .. grow.about() .. "\n\n" .. post.roster(id),
+		own = bot.place ~= "mac",
+		container = bot.place == "container",
 	}, {
 		busy = function(working)
 			if working then
@@ -451,7 +489,19 @@ local function start(id: string): any
 			publish_soon()
 		end,
 		rested = function()
+			local to = bot.moving
+			if to then
+				bot.moving, bot.place = nil, to
+			end
+			if bot.place ~= workspace.place or bot.access ~= workspace.access then
+				bot.agent.stop()
+				bot.agent = nil
+			end
 			post.rested(id)
+			if to then
+				local location = if to == "mac" then "on the user's Mac itself" elseif to == "container" then "only in your container" else "in a space of your own"
+				post.news(id, "You now work " .. location .. ". Go on with what the user asked for.")
+			end
 			publish_soon()
 		end,
 		message = function()
@@ -513,10 +563,19 @@ local function start(id: string): any
 		end,
 		call = function(request, name, args)
 			requests[request] = true
-			local function answer(text: string, failed: boolean?)
-				if requests[request] then
+			local function answer(text: string, failed: boolean?, image: any?)
+				if requests[request] and bot.agent then
 					requests[request] = nil
-					bot.agent.result(request, text, failed)
+					bot.agent.result(request, text, failed, image)
+				end
+			end
+			for _, mine in { place, grow } :: { any } do
+				local ours, halt = mine.call(name, id, workspace, args or {}, answer)
+				if ours then
+					if halt and requests[request] then
+						requests[request] = halt
+					end
+					return
 				end
 			end
 			local text, failed = routines.call(name, id, args or {})
@@ -530,7 +589,11 @@ local function start(id: string): any
 			end
 		end,
 		call_gone = function(request)
+			local halt = requests[request]
 			requests[request] = nil
+			if type(halt) == "function" then
+				halt()
+			end
 		end,
 		helper = function(h)
 			bot.crew.helper(h)
@@ -587,6 +650,11 @@ local function start(id: string): any
 		failed = say,
 		stopped = function(why)
 			bot.agent, bot.working, bot.failed = nil, nil, true
+			for _, halt in table.clone(requests) do
+				if type(halt) == "function" then
+					halt()
+				end
+			end
 			table.clear(requests)
 			if reply then
 				bot.log[reply].open = nil
@@ -754,7 +822,7 @@ local function snapshot(): any
 			end
 			local job = post.captured(b)
 			out["bot:" .. id] = { group = b.group, members = b.members, topic = b.topic, room = b.room, wants = b.wants,
-				name = b.name, role = b.role, model = b.model, effort = b.effort, access = b.access, mode = b.mode,
+				name = b.name, role = b.role, model = b.model, effort = b.effort, access = b.access, mode = b.mode, place = b.place,
 				session = b.session, last = b.last, time = b.time, day = b.day, ctx = b.ctx, unread = b.unread, n = b.n,
 				-- A job that is cut off is taken up again by itself (post.resume).
 				questions = asked, crew = if b.crew then b.crew.saved() else nil, working = b.working ~= nil and not b.group and job == nil }
@@ -909,6 +977,41 @@ local function begin()
 			say_cut(id, bot)
 		end
 	end
+	grow.start({
+		event = function(id, kind, text)
+			if state.bots[id] then
+				push(state.bots[id], { from = id, time = now(), event = kind, text = text })
+				publish_soon()
+			end
+		end,
+		tell = function(id, text)
+			post.news(id, text)
+			publish_soon()
+		end,
+		first = function()
+			return state.order[1]
+		end,
+		quiet = function()
+			for _, bot in state.bots do
+				if bot.live and (bot.working or bot.turn) then
+					return false
+				end
+			end
+			return true
+		end,
+		changed = publish_soon,
+		toast = desk.toast,
+	})
+	for id, bot in state.bots do
+		if bot.live and not bot.group and bot.place ~= "mac" and not space(id).label then
+			place.prepare(id, bot)
+		end
+		if bot.moved_in then
+			bot.moved_in = nil
+			push(bot, { from = id, time = now(), event = "space",
+				text = "New: " .. bot.name .. " now works in a space of its own, away from your files. It asks when it needs a folder. To change that: Settings › Your bots" })
+		end
+	end
 	phone.all()
 	post.resume()
 	routines.begin({
@@ -954,6 +1057,9 @@ local function restore(saved: any)
 			end
 			local crew, asked = r.crew, r.questions
 			r.cut = if r.working then true else nil
+			if not r.group and not r.place then
+				r.place, r.moved_in = "own", true -- from before bots had a place
+			end
 			r.crew, r.questions, r.working, r.live = nil, nil, nil, true
 			if r.group then
 				r.members = table.move(r.members, 1, #r.members, 1, tern.json.array())
@@ -1133,8 +1239,19 @@ local function make_bot(f: any): (string?, string?)
 	end
 	local model = f.model or settings.get("bot_model")
 	add_live(id, { name = f.name, role = if f.job == "" then "New bot" else f.job, model = if model == "" then models.catalog.default else model,
-		effort = settings.get("bot_effort"), access = access, mode = known_mode(f.mode) or settings.get("bot_mode"), last = "Ready", time = "", ctx = 0 })
+		effort = settings.get("bot_effort"), access = access, mode = known_mode(f.mode) or settings.get("bot_mode"),
+		place = place.known(f.place) or settings.get("bot_place"), last = "Ready", time = "", ctx = 0 })
 	table.insert(state.order, id)
+	local bot = state.bots[id]
+	if bot.place ~= "mac" then
+		place.prepare(id, bot, function()
+			if settings.get("bot_setup") and state.bots[id] == bot and bot.n == 0 then
+				push(bot, { from = id, time = now(), event = "space", text = bot.name .. " is setting up its own space" })
+				post.news(id, place.welcome(bot))
+				publish_soon()
+			end
+		end)
+	end
 	return id, nil
 end
 
@@ -1225,6 +1342,21 @@ local function set_access(value: string): boolean
 	return true
 end
 
+-- "<bot id>\n<where>"
+local function set_place(value: string): boolean
+	local id, to = string.match(value, "^([^\n]+)\n(.*)$")
+	local bot = if id then state.bots[id] else nil
+	if not bot or not bot.live or bot.group or not place.known(to) or bot.place == to then
+		return false
+	end
+	bot.place, bot.moving = to, nil
+	if to == "container" or (to == "own" and not space(id :: string).label) then
+		place.prepare(id :: string, bot)
+	end
+	restart(bot)
+	return true
+end
+
 -- Ends a bot's process and forgets its conversation. Its workers' tabs are the user's and stay.
 local function wipe(bot: any, gone: boolean)
 	if bot.agent then
@@ -1274,6 +1406,8 @@ local function delete_bot(id: string): boolean
 	routines.forget(id)
 	phone.changed(id)
 	agent.forget(id)
+	place.forget(id)
+	spaces[id] = nil
 	souls.remove(id)
 	if state.sel == id then
 		state.sel, state.tab, state.editing, state.soul = state.order[1], "chat", false, {}
@@ -1371,6 +1505,27 @@ local handlers: { [string]: (value: string) -> boolean } = {
 		return true
 	end,
 	access = set_access,
+	place = set_place,
+	folder_close = function(value)
+		local id, path = string.match(value, "^([^\n]+)\n(.+)$")
+		if id and state.bots[id] then
+			place.close(id, path :: string)
+		end
+		return false
+	end,
+	space_files = function(id)
+		desk.open(place.dir(id) .. "/home")
+		return false
+	end,
+	forget = grow.forget,
+	change_undo = function(id)
+		grow.undo(id)
+		return true
+	end,
+	change_reset = function()
+		grow.reset()
+		return true
+	end,
 	clear = clear_chat,
 	delete = delete_bot,
 	folder = function()
@@ -1583,6 +1738,16 @@ phone.start({
 		return settings.get("enter")
 	end,
 	stuck = post.stuck,
+})
+
+place.start({
+	moved = function(id, to)
+		state.bots[id].moving = to
+	end,
+	changed = function(id)
+		spaces[id] = nil
+		publish_soon()
+	end,
 })
 
 post.start({
