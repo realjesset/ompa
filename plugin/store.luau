@@ -11,6 +11,7 @@ local store = {}
 local FILE = tern.plugin.data .. "/bots.db"
 local FORMAT = 1 -- of the records; a plugin older than its file must not write to it
 local SAVE_MS = 300
+local STREAM_SAVE_MS = 2000 -- for a reply still streaming in: every save writes all of it again
 local LOCK_MS, LOCK_FOR = 300, 4000 -- after a reload the last VM may still hold the lock for a moment
 
 local OPEN = [[
@@ -109,20 +110,32 @@ local function flush()
 	end)
 end
 
-local armed = false
+local armed_timer: any = nil
+local armed_ms = 0
 -- Something `records` reports may have changed.
-function soon()
-	if ready and not armed then
-		armed = true
-		tern.timer(SAVE_MS, function()
-			armed = false
-			flush()
-		end)
+local function schedule(ms: number)
+	if not ready then
+		return
 	end
+	if armed_timer and ms >= armed_ms then
+		return
+	end
+	if armed_timer then
+		armed_timer:cancel()
+	end
+	armed_ms = ms
+	armed_timer = tern.timer(ms, function()
+		armed_timer, armed_ms = nil, 0
+		flush()
+	end)
+end
+
+function soon()
+	schedule(SAVE_MS)
 end
 store.soon = soon
 
--- Message `i` of a bot is new or changed.
+-- Message `i` of a bot is new or changed. Streaming deltas (`m.open`) flush every 2s; finished messages flush at 300ms.
 function store.message(bot: string, i: number, m: any)
 	local messages = waiting[bot]
 	if not messages then
@@ -130,7 +143,7 @@ function store.message(bot: string, i: number, m: any)
 		waiting[bot] = messages
 	end
 	messages[i] = m
-	soon()
+	schedule(if m and m.open then STREAM_SAVE_MS else SAVE_MS)
 end
 
 -- Deletes a bot's messages, and its record when it is off the team.

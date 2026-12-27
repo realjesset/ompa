@@ -149,6 +149,52 @@ local function pages(S: any): { any }
 				{ key = "enter", label = "Enter allows a waiting step", hint = "With an empty message field, Enter approves what the bot asks for. Off means approving takes a click." },
 				{ key = "steps", label = "Steps shown", hint = "A long run of steps folds to its last few.", range = { 1, 12 } },
 			} },
+			{ id = "browsing", title = "Browsing", rows = (function()
+				local bi = model.prefs.browsers
+				local bnames, cnames = {}, {}
+				for _, b in (bi and bi.browsers) or {} do
+					table.insert(bnames, b.name)
+				end
+				for _, c in (bi and bi.clis) or {} do
+					table.insert(cnames, c.name .. " (" .. c.drives .. ")")
+				end
+				local rec = bi and bi.recommendation
+				local rec_label = if rec and rec.cli and rec.cli ~= "" then "Recommended for " .. (bi.platform or "this machine") .. ": " .. rec.cli else "Recommendation"
+				local rec_hint = if rec and rec.reason then rec.reason .. (if rec.install and rec.install ~= "" then " Install: " .. rec.install else "") else "Click Rescan to check installed browsers and CLIs."
+				return {
+					{
+						key = "browser",
+						label = "Browser CLI",
+						hint = if bi and bi.active_label then "Active in Auto: " .. bi.active_label .. ". Bots in container-only mode always browse inside their container."
+							else "Which browser CLI bots use on this machine. Bots never reuse your personal sign-ins.",
+						options = {
+							{ id = "auto", label = "Auto (best available)" },
+							{ id = "agent-browser", label = "agent-browser" },
+							{ id = "ardia", label = "Ardia (if installed)" },
+							{ id = "playwright", label = "Playwright CLI" },
+							{ id = "container", label = "Container Chromium only" },
+						},
+					},
+					{
+						id = "browsers_found",
+						label = "Installed browsers",
+						hint = if #bnames > 0 then table.concat(bnames, ", ") else "None detected yet",
+						button = { label = "Rescan", click = sends(S, "rescan_browsers", "") },
+					},
+					{
+						id = "clis_found",
+						label = "Available browser CLIs",
+						hint = if #cnames > 0 then table.concat(cnames, " · ") else "None installed on host (container Chromium used if available)",
+						text = true,
+					},
+					{
+						id = "browser_rec",
+						label = rec_label,
+						hint = rec_hint,
+						text = true,
+					},
+				}
+			end)() },
 		} },
 		{ id = "tell", label = "Notifications", icon = "bell", lead = "macOS notifications, only while Tern is in the background.", sections = {
 			{ id = "when", title = "Notify me when", rows = {

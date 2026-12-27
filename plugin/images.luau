@@ -26,9 +26,10 @@ function images.attach(bot: any, how: string, toast: (level: string, text: strin
 		bot.attaching = nil
 		local w, h, mime, name, path = string.match(r.stdout, "^(%d+) (%d+) (%S+) ([^\n]*)\n([^\n]*)")
 		if r.status == 0 and w and path and path ~= "" then
+			local thumb_bytes = tern.fs.read(out .. ".thumb.jpg")
 			table.insert(bot.images, { id = id, w = tonumber(w), h = tonumber(h), mime = mime, name = name,
-				thumb = tern.fs.read(out .. ".thumb"), file = out .. ".b64", path = path })
-			tern.fs.remove(out .. ".thumb")
+				thumb = tern.base64.encode(thumb_bytes), file = out .. ".raw", path = path })
+			tern.fs.remove(out .. ".thumb.jpg")
 		elseif r.status == 2 then
 			toast("error", "Couldn't read that image")
 		end
@@ -88,7 +89,7 @@ function images.take(bot: any, text: string): (any, any, string)
 		prompt ..= "\n\n" .. string.format(SOURCE, k, image.path)
 		table.insert(shown, { w = image.w, h = image.h, name = image.name, thumb = image.thumb })
 		if bot.live then
-			table.insert(content, { type = "image", data = tern.fs.read(image.file), mimeType = image.mime })
+			table.insert(content, { type = "image", data = tern.base64.encode(tern.fs.read(image.file)), mimeType = image.mime })
 		end
 		forget(image)
 	end

@@ -116,21 +116,32 @@ function models.refresh(done: () -> ())
 	end
 	asked = os.time()
 	local launch = tern.plugin.dir .. "/bin/run.sh"
-	tern.process.run({ "/bin/sh", launch, "omp", "config", "get", "modelRoles", "--json" }, { timeout_ms = 30000 }, function(roles)
+	-- Both at once: each is an omp that takes most of a second to start.
+	local roles: any, listing: any = nil, nil
+	local function finish()
+		if not roles or not listing then
+			return
+		end
 		local ok, answer = pcall(tern.json.decode, roles.stdout)
 		local default = if ok and type(answer) == "table" and type(answer.value) == "table" then answer.value.default else nil
 		-- "provider/model:level" names a thinking level too; the bot has its own.
 		default = if type(default) == "string" then string.gsub(default, ":%a+$", "") else nil
-		tern.process.run({ "/bin/sh", launch, "omp", "models", "--json" }, { timeout_ms = 60000 }, function(r)
-			local fine, listed = pcall(tern.json.decode, r.stdout)
-			if fine and type(listed) == "table" and type(listed.models) == "table" and #listed.models > 0 then
-				models.catalog = build(listed.models, default)
-				done()
-			else
-				asked = nil
-				tern.log.warn("omp listed no models: status " .. r.status .. " " .. string.sub(r.stderr, -300))
-			end
-		end)
+		local fine, listed = pcall(tern.json.decode, listing.stdout)
+		if fine and type(listed) == "table" and type(listed.models) == "table" and #listed.models > 0 then
+			models.catalog = build(listed.models, default)
+			done()
+		else
+			asked = nil
+			tern.log.warn("omp listed no models: status " .. listing.status .. " " .. string.sub(listing.stderr, -300))
+		end
+	end
+	tern.process.run({ "/bin/sh", launch, "omp", "config", "get", "modelRoles", "--json" }, { timeout_ms = 30000 }, function(r)
+		roles = r
+		finish()
+	end)
+	tern.process.run({ "/bin/sh", launch, "omp", "models", "--json" }, { timeout_ms = 60000 }, function(r)
+		listing = r
+		finish()
 	end)
 end
 

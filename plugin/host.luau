@@ -197,7 +197,7 @@ local function panel_model(): any
 	end
 	local open = nil
 	if state.prefs then
-		open = { page = state.prefs, defaults = settings.defaults, version = settings.version, data = tern.plugin.data, grow = grow.rows(), spaces = {} }
+		open = { page = state.prefs, defaults = settings.defaults, version = settings.version, data = tern.plugin.data, grow = grow.rows(), browsers = place.browsers(), spaces = {} }
 		for id, b in state.bots do
 			if b.live and not b.group then
 				open.spaces[id] = space(id)
@@ -235,16 +235,26 @@ local function publish()
 end
 talk.touched = phone.changed
 
-local streaming = false
--- For what streams in: many changes, one update.
-local function publish_soon()
+local streaming, to_save = false, false
+-- For a reply's words as they stream in: many changes, one update. store.luau saves them at its own, slower pace.
+local function publish_words()
 	if not streaming then
 		streaming = true
 		tern.timer(STREAM_MS, function()
-			streaming = false
-			publish()
+			local save = to_save
+			streaming, to_save = false, false
+			desk.changed()
+			if save then
+				store.soon()
+			end
 		end)
 	end
+end
+
+-- The same for anything else that comes in bursts, and saves it.
+local function publish_soon()
+	to_save = true
+	publish_words()
 end
 
 -- Bot mode --------------------------------------------------------------------------------------------------------
@@ -524,7 +534,7 @@ local function start(id: string): any
 			end
 			m.open = true
 			touch(bot, i)
-			publish_soon()
+			publish_words()
 		end,
 		ended = function(text, err)
 			local job = post.captured(bot)
@@ -972,6 +982,9 @@ local function begin()
 	if #models.catalog.models == 0 then
 		list_models()
 	end
+	if not place.browsers() then
+		place.detect_browsers(publish_soon)
+	end
 	for id, bot in state.bots do
 		if bot.cut and #bot.crew.rows() == 0 then
 			say_cut(id, bot)
@@ -1108,6 +1121,7 @@ tern.on("unload", function()
 			bot.agent.stop()
 		end
 	end
+	place.stop()
 	store.close()
 end)
 
@@ -1321,6 +1335,7 @@ local function open_settings(page: string): boolean
 	state.prefs = if page == "" then "chat" else page
 	state.form = nil
 	list_models()
+	place.detect_browsers(publish_soon)
 	return true
 end
 
@@ -1480,6 +1495,10 @@ local handlers: { [string]: (value: string) -> boolean } = {
 	end,
 	models = function()
 		list_models()
+		return false
+	end,
+	rescan_browsers = function()
+		place.detect_browsers(publish_soon)
 		return false
 	end,
 	model = function(id)

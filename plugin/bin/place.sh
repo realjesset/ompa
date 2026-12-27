@@ -115,16 +115,27 @@ run_new() { # IMAGE
 		"${args[@]+"${args[@]}"}" "$1" sleep infinity >/dev/null
 }
 
+look() { within 6 engine inspect -f '{{.State.Running}} {{index .Config.Labels "dev.ompa.folders"}}' "$BOX" 2>/dev/null; }
+
+# Sees to it that the container runs and has the user's folders as they are now. `box` then says so to place.luau: the
+# container's name, and under it the folders it was made with.
 ensure() {
-	local state have
+	local state have open
 	[ "$KIND" = container ] || return 0
-	if ! up; then
+	BOX=$(box) open=$(cat "$D/folders")
+	state=$(look) || state=
+	if [ -z "$state" ] && ! up; then
 		start "$NAME"
 		local n=0
 		until up; do n=$((n + 1)); [ $n -gt 60 ] && { echo "$NAME did not start. Open it once, then try again." >&2; return 4; }; sleep 1; done
+		state=$(look) || state=
 	fi
-	state=$(engine inspect -f '{{.State.Running}} {{index .Config.Labels "dev.ompa.folders"}}' "$(box)" 2>/dev/null) || state=
-	have=${state#* }
+	get "$state" || return
+	printf '%s\n%s\n' "$BOX" "$open" > "$D/box"
+}
+
+get() { # STATE, as `look` prints it
+	local state=$1 have=${1#* }
 	if [ -n "$state" ] && [ "$have" != "$(shape)" ]; then
 		# Mounts are fixed for a container's life: keep what is installed in an image and go on from that.
 		engine commit "$(box)" "$(image)" >/dev/null && engine rm -f "$(box)" >/dev/null || return 5
@@ -159,8 +170,9 @@ profile() {
 inside() { # CWD CMD...
 	local cwd=$1; shift
 	if [ "$KIND" = container ]; then
-		# Its own process group, noted by the id of this call, so stopping reaches all of it.
-		engine exec -i -w "$cwd" "$(box)" sh -c 'exec 9>&2; exec setsid -w sh -c "echo \$\$ > /tmp/.ompa.'$$'; exec \"\$@\" 2>&9 9>&-" sh "$@" 2>/dev/null' sh "$@"
+		# Its own process group, noted by the id of this call, so stopping reaches all of it. The outer shell stays to
+		# remove that note.
+		engine exec -i -w "$cwd" "$BOX" sh -c 'exec 9>&2; setsid -w sh -c "echo \$\$ > /tmp/.ompa.'$$'; exec \"\$@\" 2>&9 9>&-" sh "$@" 2>/dev/null; s=$?; rm -f /tmp/.ompa.'$$'; exit $s' sh "$@"
 	elif [ "$KIND" = mac ]; then
 		cd "$cwd" && "$@"
 	else
@@ -185,7 +197,7 @@ case $verb in
 kind) known || choose || exit; printf '%s\t%s\n' "$KIND" "$NAME" ;;
 make) known || choose || exit; ensure || exit; printf '%s\t%s\n' "$KIND" "$NAME" ;;
 remake) (known || choose) && ensure ;;
-drop) known && [ "$KIND" = container ] && up && { engine rm -f "$(box)"; engine rmi "$(image)"; } >/dev/null 2>&1; rm -f "$D/kind"; true ;;
+drop) known && [ "$KIND" = container ] && up && { engine rm -f "$(box)"; engine rmi "$(image)"; } >/dev/null 2>&1; rm -f "$D/kind" "$D/box"; true ;;
 exec)
 	known || choose || exit; ensure || exit
 	cwd=$1 most=$2; shift 2
@@ -205,7 +217,6 @@ exec)
 	late=; wait $job; status=$?
 	[ -n "$late" ] && { wait $job 2>/dev/null; status=124; }
 	kill -TERM -$clock 2>/dev/null
-	[ "$KIND" = container ] && engine exec "$(box)" rm -f /tmp/.ompa.$$ >/dev/null 2>&1 &
 	exit $status ;;
 *) echo "place.sh: no such verb: $verb" >&2; exit 64 ;;
 esac

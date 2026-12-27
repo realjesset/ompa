@@ -86,7 +86,7 @@ Every bot gets its own small computer inside yours. In there it installs, tries 
 - **It uses the container app you already have:** OrbStack, Kiri, Dory, Docker Desktop, Colima, Rancher Desktop or Podman, and starts it when needed. With none of them, a bot works in a macOS sandbox around one folder instead.
 - **It sets itself up.** A new bot installs what its one job needs, with its own model, then says hello.
 - **What crosses the border asks you first.** It asks to look into one folder, read only unless the card says otherwise, and it asks before it puts a result on your Mac. Your home folder as a whole, hidden folders and `~/Library`, where settings and keys live, stay closed even if you say yes. A file it replaces goes to the Trash.
-- **It has its own browser,** in the background. With [Ardia](https://ardia.dev) that is a profile named **ompa** without your sign-ins; else it is a headless Chromium in its container.
+- **It browses with what you have.** ompa brings no browser of its own. At setup it looks which browsers you have and which command line tools can drive them (`agent-browser`, `playwright-cli`, `ardia`), and recommends one under **Settings › Chat › Browsing**. Bots browse in sessions of their own, without your sign-ins. With none of these, they use a headless Chromium in their container.
 - **It remembers where to work.** Say "use a container from now on" and approve the card to keep commands and browsing in the container. Say "work on my Mac itself" to switch to the Mac's files and programs with your chosen permissions. Change this any time under **Your bots**.
 
 In automatic mode, a bot can also ask you to approve tasks for workers in Tern tabs. Those workers run on your Mac. Container-only mode keeps the work in the container.
@@ -175,6 +175,7 @@ Each bot has a `SOUL.md`: who it is, how it talks, what it avoids. Edit it under
 | | Show bots in Tern's phone app | on |
 | | Enter allows a waiting step | on |
 | | Steps shown before a long run folds | 3 |
+| | Browser CLI: the best one installed, or one you pick | auto |
 | Notifications | When a bot needs you | on |
 | | When a bot is done | off |
 | | When a routine ran | on |
@@ -246,8 +247,8 @@ Anything else: [open an issue](https://github.com/realjesset/ompa/issues) with w
 ### Known limits
 
 - macOS only for now. The spaces themselves are Linux containers, but pasting pictures and starting ompa still rely on macOS.
-- A bot that works in a macOS sandbox, for want of a container app, has no `apt-get` and no root, and only has a browser if Ardia is installed.
-- The first page a bot opens without Ardia takes a minute or two: it installs Chromium in its container.
+- A bot that works in a macOS sandbox, for want of a container app, has no `apt-get` and no root, and needs a host browser CLI (such as `agent-browser` or `playwright-cli`) for web browsing.
+- The first page a bot opens inside a container (when no host browser CLI is used or container-only mode is on) takes a minute or two while it installs headless Chromium and `agent-browser` inside that container.
 - The phone shows the chats, not characters, routines or settings.
 - Tern has no hidden sessions: **ompa** still appears in its session list on the Mac.
 - Bots can start work in tabs only while a Tern window is open.
@@ -277,7 +278,7 @@ plugin/            what gets installed, nothing else
   routines.luau    the schedule, and the tools a bot uses to change it
   phone.luau       the chats the phone app shows
   agent.luau       a bot's omp process (omp --mode rpc)
-  place.luau       where a bot works, and its tools there (bin/place.sh, border.sh, browse.sh)
+  place.luau       where a bot works, and its tools there (bin/place.sh, space-bridge.js, border.sh, browse.sh)
   grow.luau        skills, tools, and changes to ompa itself (bin/evolve.sh)
   workers.luau     the agents in Tern tabs, and the tools a bot runs them with
   store.luau       saving, in SQLite (db.luau runs the Mac's own sqlite3)

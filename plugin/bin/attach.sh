@@ -14,18 +14,32 @@ pick)
 	name=$(basename "$path"); cp "$path" "$out.src" || exit 2 ;;
 file) path=$3; name=$(basename "$path"); cp "$path" "$out.src" || exit 2 ;;
 esac
-size() { sips -g pixelWidth -g pixelHeight "$1" 2>/dev/null | awk '/pixel/ {printf "%s ", $2}'; }
-set -- $(size "$out.src")
-[ "${2:-0}" -gt 0 ] 2>/dev/null || exit 2
-if [ -z "$path" ]; then path=$out.png; sips -s format png "$out.src" --out "$path" >/dev/null 2>&1 || exit 2; fi
-# Models read no more than about this; sips would also enlarge, so only larger pictures go through it.
-if [ "$1" -gt 1568 ] || [ "$2" -gt 1568 ]; then sips -Z 1568 -s format png "$out.src" --out "$out.img"; else sips -s format png "$out.src" --out "$out.img"; fi >/dev/null 2>&1 || exit 2
-mime=image/png
-if [ "$(stat -f %z "$out.img")" -gt 1500000 ]; then
-	sips -s format jpeg -s formatOptions 85 "$out.img" --out "$out.jpg" >/dev/null 2>&1 && mv "$out.jpg" "$out.img" && mime=image/jpeg
+# Read dimensions and format in a single sips invocation.
+info=$(sips -g pixelWidth -g pixelHeight -g format "$out.src" 2>/dev/null | awk '/pixelWidth/{w=$2} /pixelHeight/{h=$2} /format:/{f=$2} END{print w, h, f}')
+set -- $info
+w=${1:-0} h=${2:-0} fmt=${3:-}
+[ "$h" -gt 0 ] 2>/dev/null || exit 2
+if [ -z "$path" ]; then
+	path=$out.png
+	if [ "$fmt" = png ]; then cp "$out.src" "$path" || exit 2; else sips -s format png "$out.src" --out "$path" >/dev/null 2>&1 || exit 2; fi
 fi
-set -- $(size "$out.img")
-base64 -i "$out.img" | tr -d '\n' > "$out.b64"
-sips -Z 160 -s format jpeg -s formatOptions 70 "$out.img" --out "$out.jpg" >/dev/null 2>&1 || exit 2
-base64 -i "$out.jpg" | tr -d '\n' > "$out.thumb"
-printf '%s %s %s %s\n%s\n' "$1" "$2" "$mime" "$name" "$path"
+# Skip re-encoding images that are already PNG/JPEG within the 1568px and 1.5MB limits.
+raw_size=$(stat -f %z "$out.src" 2>/dev/null || echo 9999999)
+if [ "$w" -le 1568 ] && [ "$h" -le 1568 ] && [ "$raw_size" -le 1500000 ] && { [ "$fmt" = png ] || [ "$fmt" = jpeg ]; }; then
+	cp "$out.src" "$out.raw" || exit 2
+	mime=$([ "$fmt" = jpeg ] && echo image/jpeg || echo image/png)
+else
+	if [ "$w" -gt 1568 ] || [ "$h" -gt 1568 ]; then
+		sips -Z 1568 -s format png "$out.src" --out "$out.raw" >/dev/null 2>&1 || exit 2
+	else
+		sips -s format png "$out.src" --out "$out.raw" >/dev/null 2>&1 || exit 2
+	fi
+	mime=image/png
+	if [ "$(stat -f %z "$out.raw")" -gt 1500000 ]; then
+		sips -s format jpeg -s formatOptions 85 "$out.raw" --out "$out.jpg" >/dev/null 2>&1 && mv "$out.jpg" "$out.raw" && mime=image/jpeg
+	fi
+	set -- $(sips -g pixelWidth -g pixelHeight "$out.raw" 2>/dev/null | awk '/pixel/ {printf "%s ", $2}')
+	w=${1:-$w} h=${2:-$h}
+fi
+sips -Z 160 -s format jpeg -s formatOptions 70 "$out.raw" --out "$out.thumb.jpg" >/dev/null 2>&1 || exit 2
+printf '%s %s %s %s\n%s\n' "$w" "$h" "$mime" "$name" "$path"

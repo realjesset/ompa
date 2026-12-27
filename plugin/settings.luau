@@ -13,6 +13,7 @@ settings.defaults = {
 	steps = 3, -- how many of a long run of steps show
 	motion = true,
 	phone = true, -- a chat block for each bot, which the phone app shows
+	browser = "auto", -- host browser CLI backend: "auto", "agent-browser", "ardia", "playwright", or "container"
 	-- Notifications, while Tern is in the background
 	tell_needs = true,
 	tell_done = false,
@@ -50,8 +51,15 @@ end
 
 local worker_efforts = ids(data.efforts)
 worker_efforts[""] = true
-local CHOICES: { [string]: { [string]: boolean } } =
-	{ bot_effort = ids(data.efforts), bot_access = ids(data.access), bot_mode = ids(data.modes), bot_place = ids(data.places), learn = { auto = true, ask = true, off = true }, worker_effort = worker_efforts }
+local CHOICES: { [string]: { [string]: boolean } } = {
+	bot_effort = ids(data.efforts),
+	bot_access = ids(data.access),
+	bot_mode = ids(data.modes),
+	bot_place = ids(data.places),
+	browser = { auto = true, ["agent-browser"] = true, ardia = true, playwright = true, container = true },
+	learn = { auto = true, ask = true, off = true },
+	worker_effort = worker_efforts,
+}
 
 local changed: { [string]: any } = {}
 

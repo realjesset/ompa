@@ -69,6 +69,19 @@ local KEYS = table.freeze({ escape = "back", ["ctrl+n"] = "new", ["ctrl+l"] = "s
 local function head(col: any, bot: any)
 	local model = S.model
 	local box = kit.el(col, "head", "header", { class = "bots-measure bots-head" })
+	local meta = parts.meta(model, bot)
+	local sig = {
+		model.sel, bot.name, bot.status or "", if bot.working ~= nil then "1" else "0",
+		meta, model.tab, if model.side then "1" else "0", if bot.live then "1" else "0", if bot.group then "1" else "0",
+		S.cast or "",
+	}
+	for _, id in model.order do
+		local b = model.bots[id]
+		table.insert(sig, id .. ":" .. b.name .. ":" .. (if b.group then "g" else "b") .. ":" .. (if parts.needs_you(b) then "!" else ""))
+	end
+	if kit.memo(box, table.concat(sig, "\1")) then
+		return
+	end
 	local who = kit.el(box, "who", "div", { class = "bots-who" })
 	parts.avatar(who, "av", bot.name, "lg", parts.faces(model, bot), bot.status, bot.working ~= nil)
 	local txt = kit.el(who, "txt", "div", { class = "bots-who-txt" })
@@ -87,7 +100,7 @@ local function head(col: any, bot: any)
 	kit.select(txt, "pick", S.menu_props("bots-pick", "Bot"), options, model.sel, function(ui, id)
 		S.send(ui, "open", id)
 	end)
-	kit.el(txt, "meta", "div", { class = "bots-who-meta", text = parts.meta(model, bot) })
+	kit.el(txt, "meta", "div", { class = "bots-who-meta", text = meta })
 
 	local views = { { id = "chat", label = "Chat" }, { id = "soul", label = if bot.group then "Members" else "Character" } }
 	if not (bot.live and bot.group) then
@@ -200,6 +213,18 @@ local function side(root: any, pressed: (ui: any) -> ())
 		on = { pointerdown = pressed, pointerup = pressed, click = pressed },
 	})
 	kit.style(box, parts.LOOK)
+	local sig = { if model.open then "1" else "0", model.sel, model.today or "", S.cast or "" }
+	for _, id in model.order do
+		local b = model.bots[id]
+		table.insert(sig, table.concat({
+			id, if b.group then "g" else "b", b.name, b.status or "", b.working or "", b.last or "",
+			b.time or "", b.day or "", tostring(b.unread or 0), if parts.needs_you(b) then "!" else "",
+			tostring(parts.windows(b)), if b.group and b.members then table.concat(b.members, ",") else "",
+		}, "\2"))
+	end
+	if kit.memo(box, table.concat(sig, "\1")) then
+		return
+	end
 	local top = kit.el(box, "head", "div", { class = "bots-side-head" })
 	parts.glyph(top, "i", "users")
 	kit.el(top, "t", "span", { class = "bots-side-title", text = "Team" })
