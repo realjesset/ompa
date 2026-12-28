@@ -7,12 +7,13 @@ import * as path from "node:path";
 import { logger } from "@oh-my-pi/pi-coding-agent";
 import type { ImageContent } from "@oh-my-pi/pi-ai";
 import { guide, MONOGRAM } from "./guide";
+import { type Brought, bringBot, bringLessons, clearImport, linesOf, type OldBot, readOld, routineOf, settingsOf } from "./import";
 import { Lessons, learnTools } from "./learn";
 import { atLogin } from "./login";
 import { Offers, offeredTools } from "./offers";
-import { botDir, root } from "./paths";
+import { botDir, root, roomPath } from "./paths";
 import type {
-	Access, Ask, AskAnswer, AskBody, BotSpec, BotView, MailDetails, News, OfferedTool, Place, RoomLine, RoomSpec, RoomView, RoutineSpec, TeamView,
+	Access, Ask, AskAnswer, AskBody, BotSpec, BotView, MailDetails, News, OfferedTool, Ops, Place, RoomLine, RoomSpec, RoomView, RoutineSpec, TeamView,
 } from "./protocol";
 import { nextRun } from "./routines";
 import { BotSession, type Host } from "./session";
@@ -23,6 +24,7 @@ import { type InboxItem, type Job, load, readSoul, RoomLog, type Saved, save, st
 import { callsEveryone, reserved, tagOf, tagsIn } from "./tags";
 import { PLACES, teamTools } from "./tools";
 
+const FIRST: Readonly<BotSpec> = { id: "monogram", name: "Monogram", role: "Runs the agency", access: "ask", place: "space", unread: 0 };
 const MOST_NAME = 40;
 const MOST_MEMBERS = 8;
 /** What a group member is shown of the group in one turn. */
@@ -103,16 +105,21 @@ export class Team {
 	#newsTimer: Timer | undefined;
 	#clock: Timer | undefined;
 	#closed = false;
+	/** Folders of ompa 0.5 whose bots are here. */
+	#imported: string[] = [];
+	#importing: Promise<unknown> = Promise.resolve();
 
 	constructor(
 		readonly host: Host,
 		readonly news: (news: News) => void,
 		/** Whether a screen shows this chat right now. */
 		readonly watched: (id: string) => boolean,
+		/** Whether a screen wants what happens in it, shown right now or not. */
+		readonly streamed: (id: string) => boolean,
 	) {
 		const saved = load();
 		if (saved) this.#restore(saved);
-		else this.#add({ id: "monogram", name: "Monogram", role: "Runs the agency", access: "ask", place: "space", unread: 0 }, MONOGRAM);
+		else this.#add({ ...FIRST }, MONOGRAM);
 		this.#tick();
 		for (const id of this.#bots.keys()) this.#pump(id);
 		for (const room of this.#rooms.keys()) this.#pumpRoom(room);
@@ -123,6 +130,7 @@ export class Team {
 	#restore(saved: Saved): void {
 		this.#settings = { ...DEFAULTS, ...saved.settings };
 		this.#routines = saved.routines;
+		this.#imported = saved.imported ?? [];
 		this.#jobs = saved.jobs;
 		for (const spec of saved.rooms) this.#rooms.set(spec.id, { spec, log: new RoomLog(spec.id), hops: 0, seen: new Map() });
 		for (const { line, at, ...spec } of saved.bots) {
@@ -144,10 +152,10 @@ export class Team {
 		const session: BotSession = new BotSession(spec, this.host, space, {
 			ask: (body, options) => this.#ask(spec.id, body, options),
 			entry: entry => {
-				if (this.watched(spec.id)) this.news({ ev: "entry", bot: spec.id, entry: session.shown(entry) });
+				if (this.streamed(spec.id)) this.news({ ev: "entry", bot: spec.id, entry: session.shown(entry) });
 			},
 			event: event => {
-				if (!this.watched(spec.id)) return;
+				if (!this.streamed(spec.id)) return;
 				if (event.type === "message_update" && event.message.role === "assistant") this.news({ ev: "partial", bot: spec.id, message: session.shown(event.message) });
 				else if (event.type === "message_end" && event.message.role === "assistant") this.news({ ev: "partial", bot: spec.id, message: null });
 				else if (event.type === "tool_execution_update") this.news({ ev: "tool", bot: spec.id, id: event.toolCallId, result: session.shown(event.partialResult), done: false });
@@ -189,6 +197,7 @@ export class Team {
 			inbox,
 			busy,
 			settings: this.#settings,
+			...(this.#imported.length ? { imported: this.#imported } : {}),
 		};
 	}
 
@@ -295,6 +304,15 @@ export class Team {
 		return id;
 	}
 
+	/** `name`, with a number when it is taken. */
+	#freeName(name: string): string {
+		const given = name.trim();
+		const base = tagOf(given) && !reserved(tagOf(given)) ? given : `Bot ${given}`.trim();
+		let free = base.slice(0, MOST_NAME);
+		for (let n = 2; this.find(free); n++) free = `${base.slice(0, MOST_NAME - 1 - String(n).length)} ${n}`;
+		return free;
+	}
+
 	roster(self: string): string {
 		const lines = [...this.#bots.values()].flatMap(({ spec, turn }) =>
 			spec.id === self ? [] : [`- @${tagOf(spec.name)}: ${spec.name}, ${spec.role}${spec.access === "read" ? " (read only)" : ""}${turn ? ", at work now" : ""}`],
@@ -325,6 +343,88 @@ export class Team {
 		return ids;
 	}
 
+	/** Brings the team of ompa 0.5 from `dir`, the data folder of its Tern plugin: once, and `null` when there is none. */
+	import(dir: string): Promise<Ops["import"][1]> {
+		// Two windows may ask at the same time.
+		const next = this.#importing.then(() => this.#import(path.resolve(dir)));
+		this.#importing = next.catch(() => {});
+		return next;
+	}
+
+	async #import(dir: string): Promise<Ops["import"][1]> {
+		const clear = () => clearImport(id => this.#bots.has(id));
+		await clear();
+		if (this.#imported.includes(dir)) return null;
+		const old = await readOld(dir);
+		if (!old) return null;
+		try {
+			const ids = new Map<string, string>();
+			const brought: { bot: OldBot; id: string; with: Brought }[] = [];
+			for (const bot of old.bots) {
+				const id = this.#newId(bot.name);
+				ids.set(bot.id, id);
+				brought.push({ bot, id, with: await bringBot(dir, bot, id) });
+			}
+			if (this.#closed) throw new Error("ompa ended before your bots were here");
+			bringLessons(dir, this.lessons);
+
+			// All at once from here: the bots and the mark that they are here are saved in one write.
+			const first = this.#untouched();
+			if (first) {
+				this.#bots.delete(first.spec.id);
+				void first.session.close();
+			}
+			const bots = brought.map(({ bot, id, with: { lost, ...more } }): BotSpec => {
+				const { name, role, model, effort, access, place, unread } = bot;
+				const spec = { id, name: this.#freeName(name), role: oneLine(role, 120), access, place, unread, ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...more };
+				this.#bot(spec, oneLine(bot.line), bot.at);
+				return spec;
+			});
+			const rooms = old.rooms.map((room): RoomSpec => {
+				const id = this.#newId(room.name);
+				const members = room.members.flatMap(member => ids.get(member) ?? []);
+				const spec = { id, name: this.#freeName(room.name), topic: oneLine(room.topic), members, unread: room.unread };
+				// Whole, in place of what a run that was cut off has left.
+				fs.mkdirSync(path.dirname(roomPath(id)), { recursive: true, mode: 0o700 });
+				fs.writeFileSync(roomPath(id), linesOf(room, ids).map(line => `${JSON.stringify(line)}\n`).join(""), { mode: 0o600 });
+				this.#rooms.set(id, { spec, log: new RoomLog(id), hops: 0, seen: new Map() });
+				return spec;
+			});
+			const now = Date.now();
+			for (const routine of old.routines) {
+				const bot = ids.get(routine.bot);
+				if (!bot) continue;
+				const made = routineOf(routine, bot, now);
+				this.#routines.push({ ...made, name: oneLine(made.name, 60) });
+			}
+			this.#settings = changed(this.#settings, settingsOf(old.settings, this.#settings, DEFAULTS));
+			this.#imported.push(dir);
+			save(this.#snapshot());
+			if (first) fs.rmSync(botDir(first.spec.id), { recursive: true, force: true });
+
+			this.#tick();
+			this.#changed();
+			for (const { bot, id, with: { lost } } of brought) {
+				if (!lost) continue;
+				logger.warn("ompa: not all of a bot's files were copied", { bot: id, error: lost });
+				this.news({ ev: "tell", what: "needs", id, text: `Some files of ${bot.name} could not be copied. All of them are still in the folder of ompa 0.5` });
+			}
+			return { bots: bots.map(bot => bot.name), rooms: rooms.map(room => room.name), settings: old.settings };
+		} finally {
+			await clear();
+		}
+	}
+
+	/** The bot a new team starts with, while nobody has spoken to it or changed it. */
+	#untouched(): Bot | undefined {
+		const bot = this.#bots.get(FIRST.id);
+		if (!bot || bot.at || bot.turn || bot.inbox.length || readSoul(FIRST.id) !== MONOGRAM) return undefined;
+		// Looking at its chat sets these two.
+		const { sessionFile: _file, box: _box, ...spec } = bot.spec;
+		const used = [...this.#rooms.values()].some(room => room.spec.members.includes(FIRST.id)) || this.#routines.some(routine => routine.bot === FIRST.id);
+		return !used && Bun.deepEquals(spec, FIRST) ? bot : undefined;
+	}
+
 	createRoom(name: string, topic: string, members: string[]): string {
 		const clean = this.#checkName(name);
 		const unique = [...new Set(members)];
@@ -334,6 +434,18 @@ export class Team {
 		this.#rooms.set(id, { spec: { id, name: clean, topic: oneLine(topic), members: unique, unread: 0 }, log: new RoomLog(id), hops: 0, seen: new Map() });
 		this.#changed();
 		return id;
+	}
+
+	setMembers(id: string, members: string[]): void {
+		const room = this.#needRoom(id);
+		const unique = [...new Set(members)];
+		if (unique.length < 1 || unique.length > MOST_MEMBERS) throw new Error(`A group has 1 to ${MOST_MEMBERS} bots`);
+		for (const member of unique) this.#need(member);
+		// Who left has no turn there any more; one under way ends without a word in the group.
+		this.#jobs = this.#jobs.filter(job => job.room !== id || unique.includes(job.to));
+		room.spec.members = unique;
+		this.#pumpRoom(id);
+		this.#changed();
 	}
 
 	edit(id: string, change: { role?: string; model?: string | null; effort?: string | null; access?: Access; place?: Place }): void {
@@ -551,6 +663,10 @@ export class Team {
 		return this.#need(id).session;
 	}
 
+	has(id: string): boolean {
+		return this.#bots.has(id) || this.#rooms.has(id);
+	}
+
 	isRoom(id: string): boolean {
 		return this.#rooms.has(id);
 	}
@@ -696,8 +812,8 @@ export class Team {
 		const by = from === "user" ? "You" : (this.#bots.get(from)?.spec.name ?? "ompa");
 		const line: RoomLine = { id: crypto.randomUUID(), at: Date.now(), from, by, text };
 		room.log.add(line);
-		if (this.watched(id)) this.news({ ev: "line", room: id, line });
-		else if (from !== "user") room.spec.unread++;
+		if (this.streamed(id)) this.news({ ev: "line", room: id, line });
+		if (from !== "user" && !this.watched(id)) room.spec.unread++;
 		if (from === "user") room.hops = 0;
 		else if (from !== "note") room.hops++;
 		if (from !== "note") {
@@ -755,6 +871,22 @@ export class Team {
 		this.#need(bot);
 		const routine: RoutineSpec = { id: crypto.randomUUID(), bot, name: oneLine(name, 60), task, when, on: true, next: nextRun(when, Date.now()) };
 		this.#routines.push(routine);
+		this.#tick();
+		this.#changed();
+		return routine;
+	}
+
+	/** What the user wrote in a form, so it is checked here. */
+	saveRoutine({ id, bot, name, task, when }: { id?: string; bot: string; name?: string; task: string; when: RoutineSpec["when"] }): RoutineSpec {
+		const what = task.trim();
+		if (!what) throw new Error("Say what it should do");
+		if ("every" in when ? !(Number.isInteger(when.every) && when.every >= 5 && when.every <= 10_080) : !/^([01]\d|2[0-3]):[0-5]\d$/.test(when.at)) throw new Error("Give a time such as 09:00, or 5 minutes or more between runs");
+		if ("days" in when && (!when.days.length || when.days.some(day => !Number.isInteger(day) || day < 0 || day > 6))) throw new Error("Pick at least one day");
+		const called = oneLine(name?.trim() || what, 60);
+		if (id === undefined) return this.addRoutine(bot, called, what, when);
+		const routine = this.#routines.find(routine => routine.id === id);
+		if (!routine) throw new Error("That routine is gone");
+		Object.assign(routine, { name: called, task: what, when, next: nextRun(when, Date.now()) });
 		this.#tick();
 		this.#changed();
 		return routine;

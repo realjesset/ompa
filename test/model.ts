@@ -37,8 +37,9 @@ export function fakeModel(): FakeModel {
 			const body = (await request.json()) as { messages: Message[]; tools?: { function: { name: string } }[] };
 			const last = body.messages.findLast(message => message.role === "user" || message.role === "tool");
 			const text = textOf(last?.content ?? "");
-			// omp once asks a model it doesn't know whether it thinks; that belongs to no test.
-			if (text.startsWith("What is 17 times 23?")) return Response.json({ error: { message: "not for the test", type: "invalid_request_error" } }, { status: 400 });
+			// omp asks a model it doesn't know whether it thinks; that belongs to no test. It gets its answer: after a 400
+			// omp asks in every other way it knows, and keeps each refusal in the user's own ~/.omp/logs.
+			if (text.startsWith("What is 17 times 23?")) return Response.json({ id: "x", object: "chat.completion", created: 0, model: "echo", choices: [{ index: 0, message: { role: "assistant", content: "391" }, finish_reason: "stop" }] });
 			seen.push(text);
 			bodies.push(JSON.stringify(body, (key, value) => (key === "image_url" ? undefined : value)));
 			images.push(body.messages.flatMap(m => (Array.isArray(m.content) ? m.content : []).flatMap(p => (p.image_url ? [Buffer.from(p.image_url.url.split(",")[1] ?? "", "base64")] : []))));
@@ -47,7 +48,7 @@ export function fakeModel(): FakeModel {
 			const order = [...text.matchAll(/^(?:[\w ]+: )?(?:@[\w-]+ )?(do (\w+) (.+)|say ([^\n]+)|slow (\d+) (.+)|fail|repeat)$/gm)].at(-1);
 			const before = order?.[1] === "repeat" ? body.messages.findLast(message => message.tool_calls)?.tool_calls?.[0]?.function : undefined;
 			const tool = before ?? (order?.[2] ? { name: order[2], arguments: order[3] ?? "" } : undefined);
-			if (last?.role !== "tool" && order?.[1] === "fail") return Response.json({ error: { message: "refused by the test", type: "invalid_request_error" } }, { status: 400 });
+			if (last?.role !== "tool" && order?.[1] === "fail") return Response.json({ error: { message: "refused by the test", type: "invalid_request_error" } }, { status: 422 });
 			const encoder = new TextEncoder();
 			const event = (delta: object, finish: string | null = null) =>
 				encoder.encode(`data: ${JSON.stringify({ id: "x", object: "chat.completion.chunk", created: 0, model: "echo", choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`);

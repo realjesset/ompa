@@ -43,6 +43,8 @@ export interface Saved {
 	/** Bots in the middle of something, and the job it is for. */
 	busy: Record<string, { job?: string; hops: number }>;
 	settings: Partial<Settings>;
+	/** Data folders of ompa 0.5 whose bots are on the team, see `import.ts`. */
+	imported?: string[];
 }
 
 const FILE = (): string => path.join(root(), "team.json");

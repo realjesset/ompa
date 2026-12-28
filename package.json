@@ -10,7 +10,7 @@
 	},
 	"scripts": {
 		"check": "tsc --noEmit",
-		"test": "bun test test"
+		"test": "bun test --isolate test"
 	},
 	"devDependencies": {
 		"@oh-my-pi/pi-coding-agent": "19.8.15",

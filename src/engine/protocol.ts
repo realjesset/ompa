@@ -163,7 +163,9 @@ export interface Ops {
 	answer: [{ ask: string; value: AskAnswer }, boolean];
 	/** Streams one chat to this connection (`null`: none) and marks it read. `blocks`: as `feed` news instead of omp's entries. */
 	watch: [{ to: string | null; blocks?: boolean }, null];
-	/** Has the feed of the watched chat start further back. */
+	/** Streams these chats too, as `feed` news and until the next `follow`, without marking them read. */
+	follow: [{ to: string[] }, null];
+	/** Has the feed of a chat start further back. */
 	earlier: [{ to: string }, null];
 	history: [{ to: string; before?: string; limit?: number }, Page<SessionEntry>];
 	lines: [{ to: string; before?: string; limit?: number }, Page<RoomLine>];
@@ -183,7 +185,16 @@ export interface Ops {
 	fresh: [{ bot: string }, null];
 	soul: [{ bot: string; text?: string }, string];
 	routine: [{ id: string; on?: boolean; run?: boolean; remove?: boolean }, null];
+	/** Adds a routine, or changes the one with `id`. Without a name its task names it. */
+	saveRoutine: [{ id?: string; bot: string; name?: string; task: string; when: RoutineSpec["when"] }, RoutineSpec];
+	/** Who is in a group from now on. */
+	members: [{ room: string; members: string[] }, null];
 	settings: [Change, Settings];
+	/**
+	 * Brings the team of ompa 0.5 from the data folder of its Tern plugin. Returns the names it has here and the
+	 * settings 0.5 had saved, as they were; `null` when there is none or it was brought before.
+	 */
+	import: [{ dir: string }, { bots: string[]; rooms: string[]; settings: Record<string, unknown> } | null];
 	/** This screen does these for the bots from now on; `guide` is added to what they are told. */
 	offer: [{ tools: OfferedTool[]; guide?: string }, null];
 	/** What came of a `call`. */

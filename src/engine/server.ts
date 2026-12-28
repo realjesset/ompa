@@ -19,14 +19,24 @@ const PARTIAL_MS = 50;
 /** A screen this far behind is hung; it connects again and starts over. */
 const MOST_BEHIND = 64 * 1024 * 1024;
 
+interface Stream {
+	of: Feed;
+	partial: unknown;
+	tools: Map<string, LiveTool>;
+	timer?: Timer;
+}
+
 interface Client {
 	socket: net.Socket;
 	watching: string | null;
 	/** Set once it has offered tools: takes the calls. */
 	calls?: (news: News) => void;
 	partial?: { timer: Timer; news: News };
-	/** For a screen that takes blocks: the chat it watches, and what of it is not in the session yet. */
-	feed?: { of: Feed; partial: unknown; tools: Map<string, LiveTool>; timer?: Timer };
+	/** For a screen that takes blocks: the chats it watches or follows, with what of each is not in the session yet. */
+	feeds: Map<string, Stream>;
+	/** It watches in blocks. */
+	blocks: boolean;
+	follows: Set<string>;
 }
 
 export class Server {
@@ -46,6 +56,12 @@ export class Server {
 
 	watched = (id: string): boolean => {
 		for (const client of this.#clients) if (client.watching === id) return true;
+		return false;
+	};
+
+	/** Somebody gets what happens in it, looking at it or not. */
+	streamed = (id: string): boolean => {
+		for (const client of this.#clients) if (client.watching === id || client.follows.has(id)) return true;
 		return false;
 	};
 
@@ -77,14 +93,16 @@ export class Server {
 	news = (news: News): void => {
 		for (const client of this.#clients) {
 			const about = news.ev === "entry" || news.ev === "partial" || news.ev === "tool" ? news.bot : news.ev === "line" ? news.room : undefined;
-			if (about !== undefined && client.watching !== about) continue;
-			if (client.feed && (about !== undefined || news.ev === "team")) {
-				if (news.ev === "partial") client.feed.partial = news.message;
-				else if (news.ev === "entry") client.feed.partial = null;
-				else if (news.ev === "tool") client.feed.tools.set(news.id, { result: news.result, done: news.done });
-				this.#feedSoon(client);
-				if (news.ev !== "team") continue;
+			if (news.ev === "team") for (const feed of client.feeds.values()) this.#feedSoon(client, feed);
+			const feed = about === undefined ? undefined : client.feeds.get(about);
+			if (feed) {
+				if (news.ev === "partial") feed.partial = news.message;
+				else if (news.ev === "entry") feed.partial = null;
+				else if (news.ev === "tool") feed.tools.set(news.id, { result: news.result, done: news.done });
+				this.#feedSoon(client, feed);
+				continue;
 			}
+			if (about !== undefined && client.watching !== about) continue;
 			if (news.ev === "partial" && news.message !== null) {
 				if (client.partial) client.partial.news = news;
 				else {
@@ -101,19 +119,18 @@ export class Server {
 		}
 	};
 
-	#feedSoon(client: Client): void {
-		const { feed } = client;
-		if (feed) feed.timer ??= setTimeout(() => {
+	#feedSoon(client: Client, feed: Stream): void {
+		feed.timer ??= setTimeout(() => {
 			feed.timer = undefined;
-			void this.#feed(client).catch(error => logger.warn("ompa: a chat could not be shown", { error: String(error) }));
+			void this.#feed(client, feed).catch(error => logger.warn("ompa: a chat could not be shown", { error: String(error) }));
 		}, PARTIAL_MS);
 	}
 
-	/** Tells a screen that takes blocks what is new in its chat; `back`: and a page of what was before. */
-	async #feed(client: Client, back = false): Promise<void> {
-		const { feed } = client;
-		if (!feed) return;
+	/** Tells a screen that takes blocks what is new in a chat; `back`: and a page of what was before. */
+	async #feed(client: Client, feed: Stream, back = false): Promise<void> {
 		const { chat } = feed.of;
+		// Off the team since.
+		if (!this.team.has(chat)) return this.#dropFeed(client, chat);
 		if (this.team.isRoom(chat)) {
 			const news = feed.of.next(this.team.lines(chat), back);
 			if (news) this.#write(client, news);
@@ -121,15 +138,26 @@ export class Server {
 		}
 		const bot = this.team.history(chat);
 		const entries = (await bot.manager()).getBranch().filter(shown);
-		// Another chat was opened meanwhile.
-		if (client.feed !== feed) return;
+		// The screen has let go of it meanwhile, or gets it anew.
+		if (client.feeds.get(chat) !== feed) return;
 		const news = feed.of.next({ entries, partial: feed.partial, tools: feed.tools, name: bot.spec.name, resting: this.team.resting(chat) }, back);
 		if (news) this.#write(client, bot.shown(news));
 	}
 
-	#dropFeed(client: Client): void {
-		clearTimeout(client.feed?.timer);
-		client.feed = undefined;
+	#dropFeed(client: Client, chat: string): void {
+		clearTimeout(client.feeds.get(chat)?.timer);
+		client.feeds.delete(chat);
+	}
+
+	/** Lets go of the feeds the screen has no use for any more, and sends those of `fresh` whole. */
+	async #feeds(client: Client, fresh: readonly string[]): Promise<void> {
+		for (const chat of [...client.feeds.keys()]) if (!client.follows.has(chat) && !(client.blocks && client.watching === chat)) this.#dropFeed(client, chat);
+		await Promise.all(fresh.map(chat => {
+			this.#dropFeed(client, chat);
+			const feed: Stream = { of: new Feed(chat), partial: null, tools: new Map() };
+			client.feeds.set(chat, feed);
+			return this.#feed(client, feed);
+		}));
 	}
 
 	#dropPartial(client: Client): void {
@@ -144,7 +172,7 @@ export class Server {
 	}
 
 	#accept(socket: net.Socket): void {
-		const client: Client = { socket, watching: null };
+		const client: Client = { socket, watching: null, feeds: new Map(), blocks: false, follows: new Set() };
 		this.#clients.add(client);
 		socket.setEncoding("utf8");
 		let rest = "";
@@ -156,7 +184,7 @@ export class Server {
 		socket.on("error", () => {});
 		socket.on("close", () => {
 			this.#dropPartial(client);
-			this.#dropFeed(client);
+			for (const chat of [...client.feeds.keys()]) this.#dropFeed(client, chat);
 			this.#clients.delete(client);
 			if (client.calls) this.team.offers.gone(client.calls);
 		});
@@ -180,15 +208,19 @@ export class Server {
 		answer: ({ ask, value }) => this.team.answer(ask, value),
 		watch: async ({ to, blocks }, client) => {
 			this.#dropPartial(client);
-			this.#dropFeed(client);
 			client.watching = to;
+			client.blocks = blocks === true;
 			if (to) this.team.seen(to);
-			if (!to || !blocks) return;
-			client.feed = { of: new Feed(to), partial: null, tools: new Map() };
-			await this.#feed(client);
+			await this.#feeds(client, to && blocks ? [to] : []);
+		},
+		follow: async ({ to }, client) => {
+			const before = client.follows;
+			client.follows = new Set(to.filter(id => this.team.has(id)));
+			await this.#feeds(client, [...client.follows].filter(id => !before.has(id)));
 		},
 		earlier: async ({ to }, client) => {
-			if (client.feed?.of.chat === to) await this.#feed(client, true);
+			const feed = client.feeds.get(to);
+			if (feed) await this.#feed(client, feed, true);
 		},
 		history: async ({ to, before, limit = PAGE }) => {
 			const bot = this.team.history(to);
@@ -202,6 +234,8 @@ export class Server {
 		fresh: ({ bot }) => this.team.fresh(bot),
 		soul: ({ bot, text }) => this.team.soul(bot, text),
 		routine: ({ id, ...change }) => this.team.routine(id, change),
+		saveRoutine: routine => this.team.saveRoutine(routine),
+		members: ({ room, members }) => this.team.setMembers(room, members),
 		folders: ({ bot, keep }) => this.team.keepFolders(bot, keep),
 		learned: ({ forget = [] }) => {
 			for (const { kind, name } of forget) this.team.lessons.remove(kind, name);
@@ -210,6 +244,7 @@ export class Server {
 		secrets: () => this.team.host.vault.names(),
 		secret: async ({ value, keep }) => (keep ? this.team.host.vault.keep(value, keep.name) : ((await this.team.host.vault.known(value)) ?? null)),
 		settings: change => this.team.set(change),
+		import: ({ dir }) => this.team.import(dir),
 		offer: ({ tools, guide = "" }, client) => {
 			client.calls ??= news => this.#write(client, news);
 			this.team.offer(tools, guide, client.calls);

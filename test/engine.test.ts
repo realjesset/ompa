@@ -169,6 +169,26 @@ describe("a bot", () => {
 		await client.ask("watch", { to: null });
 	});
 
+	test("a chat that is followed streams too, and stays unread", async () => {
+		const screen = new Tern();
+		await client.ask("follow", { to: ["monogram", "nobody"] });
+		await screen.open("monogram");
+		await client.ask("watch", { to: null });
+		const { unread } = bot("Monogram");
+		const from = news.length;
+		await client.ask("send", { to: "monogram", text: "slow 60 nine ten eleven" });
+		await until("a word of it", () => screen.blocks.some(block => block.kind === "say" && block.live));
+		await rested("Monogram", "nine ten eleven");
+		await until("all of it", () => screen.blocks.some(block => block.kind === "say" && !block.live && block.text.includes("ten eleven")));
+		await until("unread", () => bot("Monogram").unread === unread + 1);
+		expect(news.slice(from).some(item => item.ev === "tell" && item.what === "done")).toBe(true);
+		await client.ask("follow", { to: [] });
+		const end = news.length;
+		await client.ask("send", { to: "monogram", text: "say quiet" });
+		await rested("Monogram", "quiet");
+		expect(news.slice(end).filter(item => item.ev !== "team" && item.ev !== "tell")).toEqual([]);
+	});
+
 	test("pages back through its history without gaps or repeats", async () => {
 		const all = (await client.ask("history", { to: "monogram" })).items.map(entry => entry.id);
 		const got: string[] = [];
@@ -506,6 +526,27 @@ describe("over a restart", () => {
 		await until("rested", () => bot("Roger").state === "ready");
 		await client.ask("routine", { id: routine.id, run: true });
 		await rested("Roger", "good morning");
+	});
+
+	test("the user writes and changes a routine, and one that can't run is refused", async () => {
+		const made = await client.ask("saveRoutine", { bot: "carl", task: " say it is time\nfor tea ", when: { every: 60 } });
+		expect(made).toMatchObject({ name: "say it is time for tea", task: "say it is time\nfor tea", on: true });
+		const later = await client.ask("saveRoutine", { id: made.id, bot: "carl", name: "Tea", task: "say tea", when: { at: "16:00", days: [6] } });
+		expect(new Date(later.next).getDay()).toBe(6);
+		await expect(client.ask("saveRoutine", { id: made.id, bot: "carl", task: "say tea", when: { at: "25:00", days: [1] } })).rejects.toThrow("Give a time");
+		await expect(client.ask("saveRoutine", { bot: "carl", task: "say tea", when: { at: "10:00", days: [] } })).rejects.toThrow("at least one day");
+		await until("in the list", () => team.routines.map(({ name }) => name).join() === "Morning,Tea");
+		await client.ask("routine", { id: made.id, remove: true });
+		await until("gone", () => team.routines.length === 1);
+	});
+
+	test("who leaves a group is not called there any more", async () => {
+		const { id, members } = team.rooms[0]!;
+		await client.ask("members", { room: id, members: [members[0]!] });
+		await until("changed", () => team.rooms[0]!.members.length === 1);
+		await expect(client.ask("members", { room: id, members: [] })).rejects.toThrow("1 to 8");
+		await client.ask("members", { room: id, members });
+		await until("back", () => team.rooms[0]!.members.length === members.length);
 	});
 
 	test("the team, the chats and unfinished work come back after a kill", async () => {

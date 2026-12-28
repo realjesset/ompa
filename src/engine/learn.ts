@@ -33,7 +33,7 @@ export interface Learned {
 	input?: Input[];
 }
 
-const slug = (name: string): string => name.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 40).replace(/^-+|-+$/g, "");
+export const slug = (name: string): string => name.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 40).replace(/^-+|-+$/g, "");
 const short = (text: string, most: number): string => flat(text).slice(0, most);
 
 export class Lessons {
