@@ -121,7 +121,7 @@ function composer.draw(S: any, col: any, bot: any)
 
 	kit.field(card, "draft-" .. sel, {
 		class = "bots-draft", rows = "1", value = draft, ["aria-label"] = "Message",
-		placeholder = if bot.group then "Message " .. bot.name .. ", @ calls one bot" elseif bot.live and #model.order > 1 then "Message " .. bot.name .. ", @ brings in another bot" else "Message " .. bot.name,
+		placeholder = if bot.group then "Message " .. bot.name .. ", @ calls one bot" elseif #model.order > 1 then "Message " .. bot.name .. ", @ brings in another bot" else "Message " .. bot.name,
 		on = {
 			-- Enter can't be claimed in a multi-line field: it is seen going down, and the line break it types
 			-- is dropped as the draft is sent. Shift or Alt keep the line break.
@@ -168,7 +168,7 @@ function composer.draw(S: any, col: any, bot: any)
 		S.send(ui, "attach", "pick")
 	end)
 	kit.el(bar, "gap", "span", { class = "bots-grow" })
-	if bot.live and bot.working and empty then
+	if bot.working and empty then
 		local stop = kit.button(bar, "stop", { class = "bots-send stop", ["aria-label"] = "Stop", title = "Stop", on = { click = function(ui)
 			S.send(ui, "stop", "")
 		end } })

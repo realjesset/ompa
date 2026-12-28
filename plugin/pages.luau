@@ -14,10 +14,10 @@ pages.NAME = "bots/new/card/f-name/in"
 
 local SOURCE_KEYS = table.freeze({ ["ctrl+enter"] = "save", ["cmd+enter"] = "save" })
 
-local function card_head(card: any, meta: string, path: string?): any
+local function card_head(card: any, meta: string): any
 	local head = kit.el(card, "head", "div", { class = "bots-card-head" })
 	parts.glyph(head, "i", "markdown")
-	kit.el(head, "file", "span", { class = "bots-card-title", text = "SOUL.md", title = path })
+	kit.el(head, "file", "span", { class = "bots-card-title", text = "SOUL.md" })
 	kit.el(head, "meta", "span", { class = "bots-card-meta", text = meta })
 	return kit.el(head, "end", "span", { class = "bots-card-end" })
 end
@@ -38,7 +38,7 @@ local function soul(S: any, page: any, bot: any)
 				end
 			end },
 		})
-		local tools = card_head(card, "Editing the Markdown source", s.path)
+		local tools = card_head(card, "Editing the Markdown source")
 		parts.button(tools, "cancel", "Cancel", "quiet", function(ui)
 			S.send(ui, "discard", "")
 		end, nil, { "esc" })
@@ -50,6 +50,8 @@ local function soul(S: any, page: any, bot: any)
 				S.source = ev.value
 			end },
 		}, true)
+	elseif s.loading then
+		parts.spinner(kit.el(box, "wait", "div", { class = "bots-empty" }), "s", "Loading")
 	elseif s.error or not s.text then
 		local none = kit.el(box, "none", "div", { class = "bots-empty", role = "status" })
 		parts.glyph(none, "i", "warn")
@@ -58,20 +60,12 @@ local function soul(S: any, page: any, bot: any)
 	else
 		local card = kit.el(box, "doc", "section", { class = "bots-card" })
 		local tools = card_head(card,
-			bot.name .. "'s character · " .. bot.access .. " · " .. parts.effort_label(model, bot.effort) .. " thinking", s.path)
+			bot.name .. "'s character · " .. parts.find(model.access, bot.access).label .. " · " .. parts.effort_label(model, bot.effort) .. " thinking")
 		parts.button(tools, "edit", "Edit", "", function(ui)
 			S.send(ui, "edit", "")
 		end, "pen")
 		-- A new node for each text the file has had: the leaf is read once, when it is embedded.
 		kit.el(card, "text-" .. model.sel .. "-" .. S.soul_rev, "div", { class = "bots-md bots-card-body", embed = { kind = "native", value = "soul" } })
-	end
-	if bot.live and not s.editing then
-		local how = kit.el(box, "how", "section", { class = "bots-card bots-how" })
-		local head = kit.el(how, "head", "div", { class = "bots-card-head" })
-		parts.glyph(head, "i", "sliders")
-		kit.el(head, "t", "span", { class = "bots-card-title", text = "How it works" })
-		kit.el(head, "meta", "span", { class = "bots-card-meta", text = "Where " .. bot.name .. " gets work done" })
-		parts.modes(S, how, "modes", bot.mode)
 	end
 end
 
@@ -94,7 +88,7 @@ local function members(S: any, page: any, bot: any)
 		local txt = kit.el(open, "txt", "span", { class = "bots-row-txt" })
 		kit.el(txt, "n", "span", { class = "bots-row-name", text = b.name })
 		kit.el(txt, "r", "span", { class = "bots-row-last", text = parts.meta(model, b) })
-		if bot.live and not (joined and #bot.members == 1) then
+		if not (joined and #bot.members == 1) then
 			parts.button(line, "act", if joined then "Remove" else "Add", if joined then "quiet sm" else "sm", function(ui)
 				S.send(ui, "member", id)
 			end)
@@ -104,9 +98,9 @@ local function members(S: any, page: any, bot: any)
 		row(id, true)
 	end
 	local others = {}
-	for _, id in if bot.live then model.order else {} do
+	for _, id in model.order do
 		local b = model.bots[id]
-		if b.live and not b.group and not table.find(bot.members, id) then
+		if not b.group and not table.find(bot.members, id) then
 			table.insert(others, id)
 		end
 	end
@@ -154,7 +148,7 @@ end
 -- What the form starts with: a new routine, or the row `r`.
 local function draft(r: any?): any
 	local spec = if r then r.spec else {}
-	return { id = if r then r.id else nil, what = if r then r.what else "", kind = if spec.every then "every" else "at",
+	return { id = if r then r.id else nil, what = if r then r.task else "", kind = if spec.every then "every" else "at",
 		at = spec.at or "09:00", days = spec.days or "12345", every = spec.every or 120 }
 end
 
@@ -221,7 +215,7 @@ local function routine_form(S: any, box: any)
 		end
 	end
 	local foot = kit.el(card, "foot", "div", { class = "bots-rt-foot" })
-	kit.el(foot, "hint", "span", { class = "bots-field-hint", text = "Runs while this Mac is awake, also with Tern's window closed." })
+	kit.el(foot, "hint", "span", { class = "bots-field-hint", text = "Runs while this computer is awake, also with Tern closed." })
 	parts.button(foot, "cancel", "Cancel", "quiet", function(ui)
 		S.routine = nil
 		S.redraw(ui)
@@ -245,8 +239,8 @@ function pages.routines(S: any, col: any, bot: any)
 	local note = kit.el(box, "note", "div", { class = "bots-note bots-rt-note" })
 	kit.el(note, "n", "span", { class = "strong", text = if #rows == 1 then "1 routine" else #rows .. " routines" })
 	kit.el(note, "d", "span", { class = "bots-grow", text = (if paused > 0 then paused .. " paused · " else "")
-		.. "Routines wake " .. (if bot.group then "a member" else bot.name) .. " on a schedule." .. (if bot.live then " You can also ask for one in the chat." else "") })
-	if bot.live and not S.routine then
+		.. "Routines wake " .. (if bot.group then "a member" else bot.name) .. " on a schedule. You can also ask for one in the chat." })
+	if not S.routine and not bot.group then
 		parts.button(note, "new", "New routine", "sm", function(ui)
 			S.routine = draft()
 			S.redraw(ui)
@@ -272,7 +266,7 @@ function pages.routines(S: any, col: any, bot: any)
 	for _, r in rows do
 		local id = r.id
 		local row = kit.el(tbl, id, "div", { class = if r.on then "bots-tr" else "bots-tr paused", role = "row" })
-		kit.el(row, "what", "span", { class = "bots-td-what", role = "cell", text = r.what, title = r.what })
+		kit.el(row, "what", "span", { class = "bots-td-what", role = "cell", text = r.what, title = r.task })
 		if bot.group then
 			kit.el(row, "bot", "span", { role = "cell", text = model.bots[r.bot].name })
 		end
@@ -288,12 +282,7 @@ function pages.routines(S: any, col: any, bot: any)
 		kit.el(last, "dot", "span", { class = "bots-tone " .. r.tone, ["aria-hidden"] = "true" })
 		kit.el(last, "t", "span", { text = r.last })
 		local cell = kit.el(row, "on", "span", { class = "bots-td-on", role = "cell" })
-		if not r.spec then
-			parts.button(cell, "flip", if r.on then "Pause" else "Resume", "sm", function(ui)
-				S.send(ui, "flip", id)
-			end, if r.on then "pause" else "play")
-			continue
-		elseif S.sure == id then
+		if S.sure == id then
 			parts.button(cell, "no", "Keep", "quiet sm", function(ui)
 				S.sure = nil
 				S.redraw(ui)
@@ -307,13 +296,11 @@ function pages.routines(S: any, col: any, bot: any)
 		parts.icon_button(cell, "now", "play", "Run now", function(ui)
 			S.send(ui, "routine_now", id)
 		end)
-		if not r.spec.once then
-			parts.icon_button(cell, "edit", "pen", "Edit", function(ui)
-				S.routine = draft(r)
-				S.redraw(ui)
-				S.grab(ui, pages.ROUTINE)
-			end)
-		end
+		parts.icon_button(cell, "edit", "pen", "Edit", function(ui)
+			S.routine = draft(r)
+			S.redraw(ui)
+			S.grab(ui, pages.ROUTINE)
+		end)
 		parts.icon_button(cell, "flip", if r.on then "pause" else "repeat", if r.on then "Pause" else "Resume", function(ui)
 			S.send(ui, "flip", id)
 		end)
@@ -342,7 +329,6 @@ local function payload(S: any, f: any): string
 		'"voice":' .. quoted(f.voice),
 		'"model":' .. quoted(f.model),
 		'"access":' .. quoted(f.access),
-		'"mode":' .. quoted(f.mode),
 		'"place":' .. quoted(f.place),
 	}, ",") .. "}"
 end
@@ -423,7 +409,7 @@ function pages.dialog(S: any, shell: any)
 		local list = kit.el(pick, "list", "div", { class = "bots-pick-list", role = "group", ["aria-label"] = "Members" })
 		for _, id in model.order do
 			local b = model.bots[id]
-			if b.live and not b.group then
+			if not b.group then
 				local on = f.members[id] == true
 				local row = kit.button(list, id, { class = if on then "bots-pick-row on" else "bots-pick-row", role = "checkbox", ["aria-checked"] = if on then "true" else "false", ["aria-label"] = b.name,
 					on = { click = function(ui)
@@ -434,7 +420,7 @@ function pages.dialog(S: any, shell: any)
 				kit.el(row, "n", "span", { class = "strong", text = b.name })
 				kit.el(row, "r", "span", { class = "bots-tags-about", text = b.role })
 				if on then
-					parts.glyph(row, "ok", "check", "bots-ico bots-mode-check")
+					parts.glyph(row, "ok", "check", "bots-ico bots-pick-check")
 				end
 			end
 		end
@@ -446,13 +432,13 @@ function pages.dialog(S: any, shell: any)
 	text("voice", "Voice", "Terse. Cause first, then the fix.", "How it talks to you. Starts its SOUL.md; edit it later under Character.")
 
 	-- Tern's menus take 64 rows. The list starts with the group of omp's default model, newest first.
-	local options = {}
+	local options = { { id = "", label = "omp's default model" } }
 	for k = 1, math.min(#model.models, 40) do
 		local m = model.models[k]
 		table.insert(options, { id = m.id, label = m.label, icon = m.icon })
 	end
-	if #options == 0 then
-		options[1] = { id = "", label = "omp's default model" }
+	if not parts.find(options, f.model) then
+		table.insert(options, { id = f.model, label = f.model })
 	end
 	local mbox, mfoot = field("model", "Model")
 	parts.select(mbox, "in", S.menu_props("bots-select", "Model"), options, f.model, function(ui, id)
@@ -470,22 +456,8 @@ function pages.dialog(S: any, shell: any)
 		S.redraw(ui)
 	end)
 	pfoot()
-	local ways = {}
-	for _, m in model.modes do
-		table.insert(ways, { id = m.id, label = m.label, icon = m.icon })
-	end
-	local wbox, wfoot = field("mode", "Bigger work", parts.find(model.modes, f.mode).detail)
-	kit.select(wbox, "in", S.menu_props("bots-select", "Bigger work"), ways, f.mode, function(ui, id)
-		f.mode = id
-		S.redraw(ui)
-	end)
-	wfoot()
-	local levels = {}
-	for _, a in model.access do
-		table.insert(levels, { id = a, label = a })
-	end
-	local abox, afoot = field("access", "Permissions", if f.place == "mac" then "What it may do on your Mac without asking." else "In its own space it does what it likes; what leaves it always asks.")
-	kit.select(abox, "in", S.menu_props("bots-select", "Permissions"), levels, f.access, function(ui, id)
+	local abox, afoot = field("access", "Permissions", if f.place == "computer" then "What it may do on your computer without asking." else "In its own space it does what it likes; what leaves it always asks.")
+	kit.select(abox, "in", S.menu_props("bots-select", "Permissions"), model.access, f.access, function(ui, id)
 		f.access = id
 		S.redraw(ui)
 	end)
@@ -497,8 +469,7 @@ end
 -- What an opened dialog starts with.
 function pages.blank(model: any): any
 	local chosen = model.settings
-	local model_id = if chosen.bot_model ~= "" then chosen.bot_model else model.default_model or (if model.models[1] then model.models[1].id else "")
-	return { kind = "bot", members = {}, name = "", job = "", voice = "", model = model_id, access = chosen.bot_access, mode = chosen.bot_mode, place = chosen.bot_place }
+	return { kind = "bot", members = {}, name = "", job = "", voice = "", model = chosen.bot_model, access = chosen.bot_access, place = chosen.bot_place }
 end
 
 return pages

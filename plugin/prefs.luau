@@ -1,6 +1,6 @@
 --!strict
 -- The settings, drawn with the classes of Tern's own settings pages (`.pf`), as omp's /settings is. The controller
--- holds the values (settings.luau); the page, the search and a delete waiting to be confirmed live here.
+-- has the values (settings.luau), most of them from the engine, so another screen may change them meanwhile; the page, the search and a delete waiting to be confirmed live here.
 local kit = tern.kit
 local parts = require("parts")
 
@@ -41,38 +41,13 @@ local function pages(S: any): { any }
 	end
 	local efforts = { { id = "", label = "omp's default" } }
 	table.move(model.efforts, 1, #model.efforts, 2, efforts)
-	local access = {}
-	for _, a in model.access do
-		table.insert(access, { id = a, label = a })
-	end
-
-	local grown = model.prefs.grow
-	local learned: { any }, changes: { any } = {}, {}
-	for _, l in grown.learned do
-		table.insert(learned, { id = l.kind .. "-" .. l.name, label = l.about, hint = (if l.kind == "tool" then "Tool" else "Skill") .. (if l.by and l.by ~= "" then " · from " .. l.by else ""),
+	local learned: { any } = {}
+	for _, l in model.prefs.learned do
+		table.insert(learned, { id = l.kind .. "-" .. l.name, label = l.about, hint = (if l.kind == "tool" then "Tool" else "Skill") .. (if l.by ~= "" then " · from " .. l.by else ""),
 			button = { label = "Forget", click = sends(S, "forget", l.kind .. "/" .. l.name) } })
 	end
 	if #learned == 0 then
 		table.insert(learned, { id = "none", label = "Nothing yet", hint = "After a tricky job, or when you correct a bot, it notes what would have helped. All bots share it.", text = true })
-	end
-	for _, c in grown.changes do
-		table.insert(changes, { id = c.id, label = c.title, hint = c.date, off = grown.busy, button = { label = "Undo", click = sends(S, "change_undo", c.id) } })
-	end
-	if #changes == 0 then
-		table.insert(changes, { id = "none", text = true, label = if grown.linked then "Linked from a folder" else "ompa is as it was released",
-			hint = if grown.linked then "This ompa runs from your own checkout, so git there keeps its changes." else "Ask any bot for a change, such as “make the bot list wider” or “add a button that…”. You see it before it is installed." })
-	else
-		local sure = S.prefs.sure == "original"
-		table.insert(changes, { id = "original", label = "Back to the original", hint = "Takes all of them out.", off = grown.busy,
-			button = { label = if sure then "Yes, take them out" else "Restore", tone = if sure then "danger" else "", click = function(ui)
-				if S.prefs.sure == "original" then
-					S.prefs.sure = nil
-					S.send(ui, "change_reset", "")
-				else
-					S.prefs.sure = "original"
-					S.redraw(ui)
-				end
-			end } })
 	end
 
 	local team: { any } = {}
@@ -83,53 +58,48 @@ local function pages(S: any): { any }
 	local alone = bots == 1
 	for _, id in model.order do
 		local bot = model.bots[id]
-		if bot.live then
-			local sure = S.prefs.sure
-			local function confirm(what: string, label: string, act: string): any
-				return { label = if sure == what .. id then "Yes, " .. string.lower(label) else label, tone = if sure == what .. id then "danger" else "",
-					click = function(ui)
-						if S.prefs.sure == what .. id then
-							S.prefs.sure = nil
-							S.send(ui, act, id)
-						else
-							S.prefs.sure = what .. id
-							S.redraw(ui)
-						end
-					end }
-			end
-			if bot.group then
-				table.insert(team, { id = id, title = bot.name, rows = {
-					{ id = "clear", label = "Clear chat", hint = "Empties the group's chat. What its members remember of it stays.", button = confirm("clear", "Clear chat", "clear") },
-					{ id = "delete", label = "Delete group", hint = "Its members stay on your team.", button = confirm("delete", "Delete group", "delete") },
-				} })
-				continue
-			end
-			local space = model.prefs.spaces[id]
-			local rows: { any } = {
-				{ id = "place", label = "Where it works", hint = if bot.place == "mac" then parts.find(model.places, "mac").detail .. "."
-					else (space.label or "Made with its first command") .. (if space.kit then " · " .. space.kit else ""), options = model.places, value = bot.place,
-					pick = function(ui, value)
-						S.send(ui, "place", id .. "\n" .. value)
-					end },
-			}
-			for k, f in if bot.place == "mac" then {} else space.folders do
-				table.insert(rows, { id = "folder" .. k, label = f.path, hint = if f.write then "Open to it, to change too" else "Open to it, to read only",
-					button = { label = "Close", click = sends(S, "folder_close", id .. "\n" .. f.path) } })
-			end
-			if bot.place ~= "mac" and space.label then
-				table.insert(rows, { id = "files", label = "Its files", hint = "What it has in its space.", button = { label = "Open folder", click = sends(S, "space_files", id) } })
-			end
-			table.move({
-				{ id = "access", label = "Permissions", hint = "What " .. bot.name .. " may do without asking you.", options = access, value = bot.access,
-					pick = function(ui, value)
-						S.send(ui, "access", id .. "\n" .. value)
-					end },
-				{ id = "clear", label = "Clear chat", hint = "Starts over with an empty memory. Its character stays.", button = confirm("clear", "Clear chat", "clear") },
-				{ id = "delete", label = "Delete bot", hint = if alone then "Your only bot. Add another before you delete it." else "Removes its chat, its memory and its character for good. The files in its space go to the Trash.",
-					button = confirm("delete", "Delete bot", "delete"), off = alone },
-			}, 1, 3, #rows + 1, rows)
-			table.insert(team, { id = id, title = bot.name, rows = rows })
+		local sure = S.prefs.sure
+		local function confirm(what: string, label: string, act: string): any
+			return { label = if sure == what .. id then "Yes, " .. string.lower(label) else label, tone = if sure == what .. id then "danger" else "",
+				click = function(ui)
+					if S.prefs.sure == what .. id then
+						S.prefs.sure = nil
+						S.send(ui, act, id)
+					else
+						S.prefs.sure = what .. id
+						S.redraw(ui)
+					end
+				end }
 		end
+		if bot.group then
+			table.insert(team, { id = id, title = bot.name, rows = {
+				{ id = "delete", label = "Delete group", hint = "Its members stay on your team.", button = confirm("delete", "Delete group", "delete") },
+			} })
+			continue
+		end
+		local rows: { any } = {
+			{ id = "place", label = "Where it works", hint = if bot.place == "computer" then parts.find(model.places, "computer").detail .. "." else "Now: " .. bot.where .. ".",
+				options = model.places, value = bot.place, pick = function(ui, value)
+					S.send(ui, "place", id .. "\n" .. value)
+				end },
+		}
+		for k, f in if bot.place == "computer" then {} else bot.folders or {} do
+			table.insert(rows, { id = "folder" .. k, label = f.path, hint = if f.write then "Open to it, to change too" else "Open to it, to read only",
+				button = { label = "Close", click = sends(S, "folder_close", id .. "\n" .. f.path) } })
+		end
+		if bot.place == "space" then
+			table.insert(rows, { id = "files", label = "Its files", hint = "What it has in its space.", button = { label = "Open folder", click = sends(S, "space_files", id) } })
+		end
+		table.move({
+			{ id = "access", label = "Permissions", hint = "What " .. bot.name .. " may do without asking you.", options = model.access, value = bot.access,
+				pick = function(ui, value)
+					S.send(ui, "access", id .. "\n" .. value)
+				end },
+			{ id = "clear", label = "Clear chat", hint = "Starts over with an empty memory. Its character stays.", button = confirm("clear", "Clear chat", "clear") },
+			{ id = "delete", label = "Delete bot", hint = if alone then "Your only bot. Add another before you delete it." else "Takes it off your team, with its routines. Its files are put aside in ompa's folder.",
+				button = confirm("delete", "Delete bot", "delete"), off = alone },
+		}, 1, 3, #rows + 1, rows)
+		table.insert(team, { id = id, title = bot.name, rows = rows })
 	end
 
 	return {
@@ -145,52 +115,14 @@ local function pages(S: any): { any }
 				{ key = "enter", label = "Enter allows a waiting step", hint = "With an empty message field, Enter approves what the bot asks for. Off means approving takes a click." },
 				{ key = "steps", label = "Steps shown", hint = "A long run of steps folds to its last few.", range = { 1, 12 } },
 			} },
-			{ id = "browsing", title = "Browsing", rows = (function()
-				local bi = model.prefs.browsers
-				local bnames, cnames = {}, {}
-				for _, b in (bi and bi.browsers) or {} do
-					table.insert(bnames, b.name)
-				end
-				for _, c in (bi and bi.clis) or {} do
-					table.insert(cnames, c.name .. " (" .. c.drives .. ")")
-				end
-				local rec = bi and bi.recommendation
-				local rec_label = if rec and rec.cli and rec.cli ~= "" then "Recommended for " .. (bi.platform or "this machine") .. ": " .. rec.cli else "Recommendation"
-				local rec_hint = if rec and rec.reason then rec.reason .. (if rec.install and rec.install ~= "" then " Install: " .. rec.install else "") else "Click Rescan to check installed browsers and CLIs."
-				return {
-					{
-						key = "browser",
-						label = "Browser CLI",
-						hint = if bi and bi.active_label then "Active in Auto: " .. bi.active_label .. ". Bots in container-only mode always browse inside their container."
-							else "Which browser CLI bots use on this machine. Bots never reuse your personal sign-ins.",
-						options = {
-							{ id = "auto", label = "Auto (best available)" },
-							{ id = "agent-browser", label = "agent-browser" },
-							{ id = "ardia", label = "Ardia (if installed)" },
-							{ id = "playwright", label = "Playwright CLI" },
-							{ id = "container", label = "Container Chromium only" },
-						},
-					},
-					{
-						id = "browsers_found",
-						label = "Installed browsers",
-						hint = if #bnames > 0 then table.concat(bnames, ", ") else "None detected yet",
-						button = { label = "Rescan", click = sends(S, "rescan_browsers", "") },
-					},
-					{
-						id = "clis_found",
-						label = "Available browser CLIs",
-						hint = if #cnames > 0 then table.concat(cnames, " · ") else "None installed on host (container Chromium used if available)",
-						text = true,
-					},
-					{
-						id = "browser_rec",
-						label = rec_label,
-						hint = rec_hint,
-						text = true,
-					},
-				}
-			end)() },
+			{ id = "browsing", title = "Browsing", rows = {
+				{ key = "browser", label = "Browser", hint = "Where bots in a space of their own open web pages. They never use your sign-ins.", options = {
+					{ id = "auto", label = "The best there is" },
+					{ id = "agent-browser", label = "agent-browser" },
+					{ id = "ardia", label = "Ardia" },
+					{ id = "container", label = "Only in their container" },
+				} },
+			} },
 		} },
 		{ id = "tell", label = "Notifications", icon = "bell", lead = "macOS notifications, only while Tern is in the background.", sections = {
 			{ id = "when", title = "Notify me when", rows = {
@@ -205,13 +137,11 @@ local function pages(S: any): { any }
 		{ id = "bots", label = "New bots", icon = "plus", lead = "What the New bot dialog starts with. Bots you already have stay as they are.", sections = {
 			{ id = "brain", title = "Model", rows = {
 				{ key = "bot_model", label = "Model", options = catalog },
-				{ key = "bot_effort", label = "Thinking", hint = "Higher is slower and more careful.", options = model.efforts },
+				{ key = "bot_effort", label = "Thinking", hint = "Higher is slower and more careful.", options = efforts },
 			} },
 			{ id = "work", title = "Work", rows = {
-				{ key = "bot_access", label = "Permissions", hint = "What they do without asking. In a space of its own a bot is free, and only what leaves it asks.", options = access },
+				{ key = "bot_access", label = "Permissions", hint = "What they do without asking. In a space of its own a bot is free, and only what leaves it asks.", options = model.access },
 				{ key = "bot_place", label = "Where it works", hint = parts.find(model.places, model.settings.bot_place).detail .. ".", options = model.places },
-				{ key = "bot_setup", label = "Sets up its own space", hint = "A new bot installs what its job needs and says hello. Takes one turn of its model." },
-				{ key = "bot_mode", label = "Bigger work", hint = parts.find(model.modes, model.settings.bot_mode).detail .. ".", options = model.modes },
 			} },
 		} },
 		{ id = "workers", label = "Workers", icon = "terminal", lead = "The agents your bots start in Tern tabs.", sections = {
@@ -230,14 +160,19 @@ local function pages(S: any): { any }
 				{ key = "hops", label = "Messages in a row", hint = "So often bots may go back and forth before you have to say something. Each one costs a turn of its model.", range = { 1, 30 } },
 			} },
 		} },
-		{ id = "grow", label = "Growing", icon = "sparkle", lead = "How your bots get better with use, and what they made of ompa for you. All of it survives updates.", sections = {
+		{ id = "routines", label = "Routines", icon = "clock", lead = "Work your bots do on a schedule. Each bot's own are in its Routines tab.", sections = {
+			{ id = "when", title = "When they run", rows = if model.prefs.mac then {
+				{ key = "login", label = "Start the bots when I log in", hint = "Routines then go on after a restart, without Tern or omp open." },
+			} else {
+				{ id = "awake", label = "While this computer is on", hint = "Open Tern or omp once after a restart, and they go on.", text = true },
+			} },
+		} },
+		{ id = "learned", label = "Learning", icon = "sparkle", lead = "What your bots picked up from working with you. All of them share it.", sections = {
 			{ id = "how", title = "What they may do", rows = {
 				{ key = "learn", label = "Learn from work", hint = "Skills are notes on how you like things done; tools are small scripts they wrote.",
 					options = { { id = "auto", label = "By themselves" }, { id = "ask", label = "Ask me first" }, { id = "off", label = "Off" } } },
-				{ key = "evolve", label = "Offer changes to ompa", hint = "When you ask for one. You always see and approve it, and it is taken back if ompa doesn't start with it." },
 			} },
 			{ id = "learned", title = "Learned", rows = learned },
-			{ id = "changes", title = "Your changes to ompa", rows = changes },
 		} },
 		{ id = "team", label = "Your bots", icon = "users", lead = "Where each works, what it may do, and clean-up.", sections = team },
 		{ id = "about", label = "About", icon = "info", lead = "ompa " .. model.prefs.version .. ", a team of bots for Tern that runs on omp.", sections = {

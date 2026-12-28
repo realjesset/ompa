@@ -27,7 +27,7 @@ history.group_of = group_of
 
 -- Whether message `m`'s steps are too many to show unasked.
 function history.folds(m: any): boolean
-	return m.tools ~= nil and m.event == nil and #m.tools > history.STEPS + FOLD
+	return m.tools ~= nil and m.event ~= "mail" and #m.tools > history.STEPS + FOLD
 end
 
 -- How many rows message `i`'s steps take.
@@ -61,23 +61,29 @@ local function draw(L: any, g: number, on: boolean)
 	end
 end
 
+-- How many of a message's steps have pictures.
+local function pictured(m: any): number
+	local n = 0
+	for _, t in m.tools or {} do
+		n += if t.images then 1 else 0
+	end
+	return n
+end
+
 -- About how tall a message draws, in px. Only has to be near: Tern measures what it shows.
 local function guess(m: any, steps: number, open: boolean): number
 	local text: string = m.text
 	if m.event == "mail" then
 		return 38 + 30 * steps + (if open then 110 + (#text + #m.ask) // 80 * 22 else 0)
 	elseif m.event then
-		return 30 + #text // 96 * 18
+		return 30 + #text // 96 * 18 + 30 * steps
 	elseif m.question then
 		local q = m.question
-		if q.status ~= "open" then
-			return 110 + (#q.text + #(q.answer or "")) // 80 * 20
-		end
 		return 176 + (#q.text // 72 + #q.why // 84) * 20 + #q.options // 3 * 36
 	end
 	local _, breaks = string.gsub(text, "\n", "")
 	local h = 44 + (#text // 88 + 1 + breaks) * 22
-	return h + 30 * steps + (if m.images then 104 else 0)
+	return h + 30 * steps + (if m.images then 104 else 0) + 104 * pictured(m)
 end
 
 -- About how many nodes a message takes.
@@ -87,14 +93,14 @@ local function weight(m: any, steps: number, open: boolean): number
 	elseif m.from == "you" then
 		return 3 + 12 * #(m.images or {})
 	elseif m.event then
-		return 8
+		return 8 + (if steps > 0 then 6 + 14 * steps + 8 * pictured(m) else 0)
 	elseif m.question then
 		return 28 + 4 * #m.question.options
 	end
 	local text: string = m.text
 	local _, breaks = string.gsub(text, "\n", "")
 	local _, marks = string.gsub(text, "[`*%[|]", "")
-	return 14 + breaks * 2 + marks + 14 * steps
+	return 14 + breaks * 2 + marks + 14 * steps + 8 * pictured(m)
 end
 
 -- Lets go of the messages before group `g`: the controller did too.
@@ -107,6 +113,27 @@ local function forget(L: any, g: number)
 		L.size[k], L.cost[k], L.rev[k], L.look[k], L.words[k] = nil, nil, nil, nil, nil
 	end
 	L.mid = math.max(L.mid, g)
+end
+
+-- Lets go of the messages after `n`: the chat was cleared, or rows at its end are gone.
+local function cut(L: any, n: number)
+	for i = math.max(n + 1, L.lo), L.n do
+		local g = group_of(i)
+		L.size[g] = (L.size[g] or 0) - (L.heights[i] or 0)
+		L.cost[g] = (L.cost[g] or 0) - (L.weights[i] or 0)
+		if L.drawn[g] then
+			L.spent -= L.weights[i] or 0
+		end
+		L.items[i], L.heights[i], L.weights[i], L.open[i] = nil, nil, nil, nil
+		L.look[g] = (L.look[g] or 0) + 1
+	end
+	for g = group_of(math.max(n, 1)) + 1, group_of(math.max(L.n, 1)) do
+		draw(L, g, false)
+		L.size[g], L.cost[g], L.rev[g], L.look[g], L.words[g] = nil, nil, nil, nil, nil
+	end
+	L.n, L.at = n, math.min(L.at, math.max(n, 1))
+	L.mid = math.min(L.mid, group_of(math.max(n, 1)))
+	L.first = math.min(L.first or n, n)
 end
 
 local function log(S: any, id: string): any
@@ -214,11 +241,13 @@ local function measure(L: any, i: number)
 	L.heights[i], L.weights[i] = h, w
 end
 
--- A group drawn otherwise than by its messages' text alone: which are native, which have their steps open.
+-- A group drawn otherwise than by its messages' text alone: which are native, which have their steps open, what is
+-- ticked in a question.
 local function restyle(L: any, i: number)
 	local g = group_of(i)
 	L.look[g] = (L.look[g] or 0) + 1
 end
+history.restyle = restyle
 
 -- Shows all of message `i`'s steps, or the last few again.
 function history.unfold(L: any, i: number)
@@ -256,15 +285,13 @@ function history.take(S: any, feed: any)
 		end
 	end
 	local L = log(S, feed.id)
+	local grew = L.n ~= feed.total or L.lo ~= feed.lo
 	if feed.total < L.n then
-		-- The chat was cleared.
-		S.logs[feed.id] = nil
-		L = log(S, feed.id)
+		cut(L, feed.total)
 	end
 	if L.first == nil then
 		L.first = feed.total -- later messages are new and make an entrance
 	end
-	local grew = L.n ~= feed.total or L.lo ~= feed.lo
 	if feed.lo > L.lo and L.n > 0 then
 		forget(L, group_of(feed.lo))
 	elseif feed.lo < L.lo and not L.follow and (L.top or 0) < 2 then

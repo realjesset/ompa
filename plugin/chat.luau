@@ -26,7 +26,6 @@ chat.SEARCH = "bots/models/main/find/q"
 
 local function message(S: any, L: any, list: any, i: number, m: any, before: any, fresh: boolean)
 	local model = S.model
-	local bot = model.bots[model.sel]
 	local mine = m.from == "you"
 	-- An event line ends the run of messages before it: what follows names its author again.
 	local continued = before ~= nil and not before.event and before.from == m.from and before.time == m.time
@@ -36,9 +35,15 @@ local function message(S: any, L: any, list: any, i: number, m: any, before: any
 		return
 	elseif m.event then
 		cards.event(S, list, i, m, enter)
+		if m.tools then
+			-- What the bot did about it.
+			local row = kit.el(list, "w" .. i, "div", { class = "bots-msg cont" })
+			kit.el(row, "gutter", "div", { class = "bots-msg-gutter" })
+			cards.steps(S, kit.el(row, "body", "div", { class = "bots-msg-body" }), L, i, m)
+		end
 		return
 	end
-	if mine and (bot.live or not bot.group) then
+	if mine then
 		-- Your side of the chat: a bubble at the right.
 		local row = kit.el(list, "m" .. i, "div", { class = "bots-msg mine" .. enter })
 		if m.images then
@@ -55,33 +60,24 @@ local function message(S: any, L: any, list: any, i: number, m: any, before: any
 		kit.el(row, "time", "div", { class = "bots-msg-time", text = m.time })
 		return
 	end
-	local author = if mine then nil else model.bots[m.from]
-	local name = if mine then "You" elseif author then author.name else m.by or "A bot"
+	local author = model.bots[m.from]
+	local name = if author then author.name else m.by or "A bot"
 	local row = kit.el(list, "m" .. i, "div", { class = (if continued then "bots-msg cont" else "bots-msg") .. enter })
 	local gutter = kit.el(row, "gutter", "div", { class = "bots-msg-gutter" })
 	local body = kit.el(row, "body", "div", { class = "bots-msg-body" })
 	if not continued then
-		if mine then
-			kit.el(gutter, "av", "span", { class = "bots-av sm you", ["aria-hidden"] = "true", text = "You" })
-		else
-			parts.avatar(gutter, "av", name, "sm")
-		end
+		parts.avatar(gutter, "av", name, "sm")
 		local head = kit.el(body, "head", "div", { class = "bots-msg-head" })
 		kit.el(head, "name", "span", { class = "bots-msg-name", text = name })
 		kit.el(head, "time", "span", { class = "bots-msg-time", text = m.time })
-		if m.via then
-			kit.el(head, "via", "span", { class = "bots-msg-via", text = m.via })
-		end
 	end
-	if mine then
-		parts.sent_text(S, body, "text", "bots-msg-plain", m)
-	elseif L.native[i] then
+	if L.native[i] then
 		kit.el(body, "native", "div", { class = "bots-md", embed = { kind = "native", value = model.sel .. "-m" .. i } })
 	elseif m.text ~= "" then
 		md.render(S, kit.el(body, "text", "div", { class = "bots-prose" }), m.text)
 	end
 	if m.question then
-		cards.question(S, body, m.question)
+		cards.question(S, body, L, i, m.question)
 	end
 	if m.tools and #m.tools > 0 then
 		cards.steps(S, body, L, i, m)
@@ -103,7 +99,7 @@ function chat.answer(S: any): string?
 			break
 		end
 		local m = L.items[i]
-		if m and m.question and m.question.status == "open" then
+		if m and m.question then
 			left -= 1
 			local key = group_key(sel, i) .. "/body/q/say/answer"
 			found = if S.view.has(key) then key else found
@@ -285,31 +281,22 @@ local function transcript(S: any, col: any, bot: any)
 end
 
 -- What a bot with no messages opens with.
--- The bot that runs the agents in the user's tabs: the first of the team.
-local function model_first(S: any, bot: any): boolean
-	return S.model.bots[S.model.order[1]] == bot
-end
-
 local function welcome(S: any, col: any, bot: any)
 	local box = kit.el(col, "welcome", "div", { class = "bots-welcome" })
 	parts.avatar(box, "av", bot.name, "xl", parts.faces(S.model, bot))
-	if bot.live and bot.group then
+	if bot.group then
 		kit.el(box, "t", "div", { class = "bots-welcome-title", text = bot.name })
 		kit.el(box, "d", "div", { class = "bots-welcome-text", text = (if bot.topic and bot.topic ~= "" then bot.topic .. ". " else "")
 			.. "Write to all of them, or call one with @. You see what they say here; what they do is in their own chats." })
 		return
-	elseif bot.live and bot.mode == nil then
-		kit.el(box, "t", "div", { class = "bots-welcome-title", text = "How should " .. bot.name .. " get work done?" })
-		parts.modes(S, box, "modes")
-		kit.el(box, "later", "div", { class = "bots-welcome-later", text = "You can change this later under Character." })
-		return
 	end
 	kit.el(box, "t", "div", { class = "bots-welcome-title", text = bot.name .. " is ready" })
 	kit.el(box, "d", "div", { class = "bots-welcome-text",
-		text = if bot.live then (if bot.place == "mac" then "Say what you want done. It works on this Mac, and asks you before it changes anything."
-			else "Say what you want done. It works in a space of its own, so nothing of yours can break, and asks you when it needs a folder.") else "It works across your whole machine: projects, apps, files and system. Risky steps ask you first." })
+		text = if bot.place == "computer" then "Say what you want done. It works on this computer, with your files."
+			else "Say what you want done. It works in a space of its own, so nothing of yours can break, and asks you when it needs a folder." })
 	local ideas = kit.el(box, "ideas", "div", { class = "bots-ideas" })
-	for _, idea in if not bot.live then S.model.ideas elseif bot.place == "mac" or model_first(S, bot) then S.model.work_ideas else S.model.own_ideas do
+	-- The first of the team is the one that hands out work.
+	for _, idea in if bot.place == "computer" or S.model.order[1] == S.model.sel then S.model.work_ideas else S.model.own_ideas do
 		local text = idea.text
 		local card = kit.button(ideas, idea.id, { class = "bots-idea", on = { click = function(ui)
 			S.send(ui, "send", text)

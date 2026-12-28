@@ -28,6 +28,8 @@ local S: any = {
 	filling = nil, -- the timer that draws older messages
 	drafts = {}, -- [bot id] = the unsent message
 	answers = {}, -- [bot id, newline, question id] = what is typed in the question's field
+	picks = {}, -- the same = the options ticked, by their places
+	back = 0, -- the last message that came back unsent
 	pics = {}, -- [bot id] = the ids of the pictures its draft names, in order (shots.luau)
 	gone = {}, -- [picture id] = sent or removed, though a model on its way may still list it
 	caret = {}, -- [bot id] = where typing was in the draft, in bytes
@@ -73,7 +75,7 @@ local function head(col: any, bot: any)
 	local meta = parts.meta(model, bot)
 	local sig = {
 		model.sel, bot.name, bot.status or "", if bot.working ~= nil then "1" else "0",
-		meta, model.tab, if model.side then "1" else "0", if bot.live then "1" else "0", if bot.group then "1" else "0",
+		meta, model.tab, if model.side then "1" else "0", if bot.group then "1" else "0",
 		S.cast or "",
 	}
 	for _, id in model.order do
@@ -104,7 +106,7 @@ local function head(col: any, bot: any)
 	kit.el(txt, "meta", "div", { class = "bots-who-meta", text = meta })
 
 	local views = { { id = "chat", label = "Chat" }, { id = "soul", label = if bot.group then "Members" else "Character" } }
-	if not (bot.live and bot.group) then
+	if not bot.group then
 		table.insert(views, { id = "routines", label = "Routines" })
 	end
 	kit.segmented(box, "tabs", { class = "bots-tabs", ["aria-label"] = "View" }, views, model.tab, function(ui, id)
@@ -160,7 +162,7 @@ local function side_row(list: any, id: string)
 	elseif b.unread then
 		parts.badge(l2, "flag", tostring(b.unread), "accent")
 	end
-	local windows = parts.windows(b)
+	local windows = #b.workers
 	if windows > 0 then
 		local badge = kit.el(l2, "crew", "span", { class = "badge bots-badge bots-crew-n", role = "img", ["aria-label"] = parts.count(windows, "Tern window") })
 		parts.glyph(badge, "i", "terminal")
@@ -174,14 +176,15 @@ local function listed(model: any): boolean
 end
 
 -- What stands in the list's place until the saved team is there.
-local function absent(list: any, why: string?)
+local function absent(list: any, why: string?, doing: string?)
 	local box = kit.el(list, "absent", "div", { class = "bots-absent", role = "status" })
 	if not why then
 		parts.spinner(box, "spin", "Loading")
+		kit.el(box, "d", "div", { class = "bots-absent-text", text = doing or "Starting your bots" })
 		return
 	end
 	local held = why == "locked"
-	kit.el(box, "t", "div", { class = "bots-absent-title", text = if held then "Open in another window" else "Couldn't open your bots" })
+	kit.el(box, "t", "div", { class = "bots-absent-title", text = if held then "Open in another window" else "Your bots can't start" })
 	kit.el(box, "d", "div", { class = "bots-absent-text",
 		text = if held then "Your bots show in one Tern window at a time. Use them there, or bring them here." else why })
 	parts.button(box, "retry", if held then "Show them here" else "Try again", "sm", function(ui)
@@ -201,7 +204,7 @@ local function side(root: any, pressed: (ui: any) -> ())
 		parts.icon_button(top, "hide", "dock-right", "Hide bots", function(ui)
 			S.send(ui, "side", "")
 		end)
-		absent(kit.el(box, "list", "div", { class = "bots-side-list" }), model.why)
+		absent(kit.el(box, "list", "div", { class = "bots-side-list" }), model.why, model.doing)
 		return
 	end
 	local bots: { string }, groups: { string } = {}, {}
@@ -220,7 +223,7 @@ local function side(root: any, pressed: (ui: any) -> ())
 		table.insert(sig, table.concat({
 			id, if b.group then "g" else "b", b.name, b.status or "", b.working or "", b.last or "",
 			b.time or "", b.day or "", tostring(b.unread or 0), if parts.needs_you(b) then "!" else "",
-			tostring(parts.windows(b)), if b.group and b.members then table.concat(b.members, ",") else "",
+			tostring(#b.workers), if b.group and b.members then table.concat(b.members, ",") else "",
 		}, "\2"))
 	end
 	if kit.memo(box, table.concat(sig, "\1")) then
@@ -603,9 +606,19 @@ local function take(ui: any, model: any)
 			S.drafts[id] = nil
 		end
 	end
-	for id in S.answers do
-		if not model.bots[string.match(id, "^[^\n]*") :: string] then
-			S.answers[id] = nil
+	for _, kept in { S.answers, S.picks } :: { any } do
+		for id in table.clone(kept) do
+			if not model.bots[string.match(id, "^[^\n]*") :: string] then
+				kept[id] = nil
+			end
+		end
+	end
+	-- A message that could not be sent is not lost.
+	local back = model.back
+	if back and back.n > S.back then
+		S.back = back.n
+		if (S.drafts[back.id] or "") == "" then
+			S.drafts[back.id] = back.text
 		end
 	end
 	render(ui)

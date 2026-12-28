@@ -15,14 +15,17 @@ export type Hooks = {
 	bot: (id: string) -> any, -- nil while the team loads, false when there is no such bot
 	send: (id: string, text: string) -> (),
 	answer: (id: string, allowed: boolean, at: string?) -> (),
-	reply: (id: string, question: string, text: string) -> (),
+	reply: (id: string, question: string, chosen: { number }, words: string) -> (),
 	stop: (id: string) -> (),
-	older: (id: string, from: number, done: () -> ()) -> (), -- brings messages from `from` on into memory
+	older: (id: string, done: () -> ()) -> (), -- brings the page before what is held into memory
 	stuck: (id: string) -> { any }, -- members of a group that wait for the user in their own chat
+	shown: () -> (), -- which bots have a block changed
 	enter: () -> boolean, -- Enter in an empty message allows the step that waits
 }
 
-type Block = { id: string, cx: any, draft: string, caret: number, shown: number, said: string, sent: { [any]: string }, fetching: boolean? }
+type Block = { id: string, cx: any, draft: string, caret: number, shown: number, said: string, sent: { [any]: string }, fetching: boolean?,
+	picks: { [string]: boolean } } -- the options ticked, by question and place
+
 
 local hooks: Hooks
 local blocks: { [number]: Block } = {} -- [pane]
@@ -68,74 +71,86 @@ end
 
 -- Tern picks a tool's icon by its name, and knows omp's tools only.
 local LIKE: { [string]: string } = { workers = "bash", worker_start = "bash", worker_read = "read", worker_reply = "edit", worker_done = "todo",
-	ask_user = "task", bots = "read", bot_create = "task", group_create = "task", bot_message = "edit", group_post = "edit", routine_add = "todo", routine_list = "todo", routine_remove = "todo" }
+	bots = "read", bot_create = "task", group_create = "task", bot_message = "edit", routine_add = "todo", routine_list = "todo", routine_remove = "todo" }
 
-local function tool(i: number, j: number, t: any): any
+local function picture(b: Block, image: any, key: string): any
+	-- Tern keeps the bytes under their hash, so sending them once a block is enough.
+	b.sent[image] = b.sent[image] or b.cx:blob(tern.base64.decode(image.thumb), "image/jpeg")
+	return ui.node("image", { key = key, blob = b.sent[image], alt = image.name, w = image.w, h = image.h, max = { h = "8lines" } })
+end
+
+local function tool(b: Block, i: number, j: number, t: any): any
 	local asks = t.status == "ask"
 	local body = {}
-	local jobs = t.jobs or {}
-	for k, job in if asks then jobs else {} do
-		table.insert(body, ui.node("md", { key = "job" .. k, text = "**" .. k .. ". " .. job.title .. "** · " .. job.where .. "\n\n" .. job.task }))
-	end
 	if asks and t.detail then
 		table.insert(body, ui.node("code", { key = "all", text = t.detail }))
 	end
+	for k, image in t.images or {} do
+		table.insert(body, picture(b, image, "i" .. k))
+	end
 	return ui.node("tool", {
 		key = "t" .. i .. "-" .. j, name = LIKE[t.name] or t.name, title = t.title, target = t.target, targetKind = t.targetKind, status = t.status, took = t.took,
-		frame = if asks then "card" else "inline", approved = t.approved, note = t.note,
-		ask = if asks then { allow = if #jobs > 1 then "Allow all " .. #jobs elseif t.lasting then "Allow" else "Allow once", always = false } else nil,
+		frame = if asks then "card" else "inline", approved = t.approved,
+		ask = if asks then { allow = if t.lasting then "Allow" else "Allow once", always = false } else nil,
 	}, body)
 end
 
-local function question(q: any): { any }
-	if q.status ~= "open" then
-		return { ui.node("md", { key = "q", text = q.text .. "\n\n**" .. (if q.status == "chat" then "Answered in chat" else q.answer or "") .. "**" }) }
-	end
+-- One with several choices ticks them first; what is typed in the message field answers one that takes words.
+local function question(b: Block, q: any): { any }
 	local options = {}
 	for k, option in q.options do
-		table.insert(options, ui.node("button", { key = "o" .. k, text = option, variant = if option == q.recommend then "primary" else "default",
-			actions = { click = "pick:" .. q.id .. ":" .. k } }))
+		local on = b.picks[q.id .. ":" .. k] == true
+		table.insert(options, ui.node("button", { key = "o" .. k, text = if on then "✓ " .. option else option, variant = if on or option == q.recommend then "primary" else "default",
+			actions = { click = (if q.multi then "tick:" else "pick:") .. q.id .. ":" .. k } }))
 	end
+	if q.multi then
+		table.insert(options, ui.node("button", { key = "done", text = "Done", variant = "primary", actions = { click = "done:" .. q.id } }))
+	end
+	table.insert(options, ui.node("button", { key = "skip", text = "Skip", variant = "quiet", actions = { click = "skip:" .. q.id } }))
 	return {
-		ui.node("md", { key = "q", text = "**" .. q.text .. "**\n\n" .. q.why }),
+		ui.node("md", { key = "q", text = "**" .. q.text .. "**" .. (if q.part then " (" .. q.part .. ")" else "") .. (if q.why ~= "" then "\n\n" .. q.why else "")
+			.. (if q.words then "\n\nAnswer below" .. (if #q.options == 0 then "" elseif q.multi then ", or pick what applies" else ", or pick one") .. "." else "") }),
 		ui.node("row", { key = "opts", gap = "sm", wrap = true }, options),
 	}
 end
 
-local function picture(b: Block, m: any, k: number): any
-	local image = m.images[k]
-	-- Tern keeps the bytes under their hash, so sending them once a block is enough.
-	b.sent[image] = b.sent[image] or b.cx:blob(tern.base64.decode(image.thumb), "image/jpeg")
-	return ui.node("image", { key = "i" .. k, blob = b.sent[image], alt = image.name, w = image.w, h = image.h, max = { h = "8lines" } })
-end
-
--- `follows`: the message before it is the same author's, in the same minute.
 -- What bots said to each other: a card to unfold. A step in it that waits for you shows under it.
-local function mail(i: number, m: any): any
+local function mail(b: Block, i: number, m: any): any
 	local body = {}
 	if m.ask ~= "" then
 		table.insert(body, ui.node("md", { key = "ask", text = "**" .. m.a .. "**\n\n" .. m.ask }))
 	end
-	table.insert(body, ui.node("md", { key = "answer", text = "**" .. m.b .. "**\n\n" .. (if m.text ~= "" then m.text elseif m.state == "failed" then "No answer" else "No answer yet") }))
-	local title = if m.room then m.b .. (if m.state == "working" then " is at work in " else " worked in ") .. m.a else m.a .. " messaged " .. m.b
+	if m.answer then
+		table.insert(body, ui.node("md", { key = "answer", text = "**" .. m.b .. "**\n\n" .. (if m.text ~= "" then m.text else "No answer") }))
+	end
+	local title = if m.group then m.b .. " worked in " .. m.a elseif m.answer then m.b .. " answered " .. m.a else m.a .. " messaged " .. m.b
 	local out = { ui.node("card", { key = "card", icon = "message", head = title, collapsible = true, collapsed = true }, body) }
 	for j, t in m.tools or {} do
 		if t.status == "ask" then
-			table.insert(out, tool(i, j, t))
+			table.insert(out, tool(b, i, j, t))
 		end
 	end
 	return ui.node("col", { key = "m" .. i, chatPart = "note", gap = "sm" }, out)
 end
 
+-- `follows`: the message before it is the same author's, in the same minute.
 local function message(b: Block, bot: any, i: number, m: any, follows: boolean): any
 	if m.event == "mail" then
-		return mail(i, m)
+		return mail(b, i, m)
 	elseif m.event then
-		return ui.node("text", { key = "m" .. i, chatPart = "note", spans = { ui.span(m.text, "muted") } })
+		local line = ui.node("text", { key = if m.tools then "line" else "m" .. i, chatPart = "note", spans = { ui.span(m.text, "muted") } })
+		if not m.tools then
+			return line
+		end
+		local out = { line }
+		for j, t in m.tools do
+			table.insert(out, tool(b, i, j, t))
+		end
+		return ui.node("col", { key = "m" .. i, gap = "sm" }, out)
 	elseif m.from == "you" then
 		local body = {}
-		for k in m.images or {} do
-			table.insert(body, picture(b, m, k))
+		for k, image in m.images or {} do
+			table.insert(body, picture(b, image, "i" .. k))
 		end
 		if m.text ~= "" then
 			table.insert(body, ui.node("md", { key = "text", text = m.text }))
@@ -146,18 +161,18 @@ local function message(b: Block, bot: any, i: number, m: any, follows: boolean):
 	if m.text ~= "" then
 		table.insert(body, ui.node("md", { key = "text", text = m.text }))
 	end
-	for _, node in if m.question then question(m.question) else {} do
+	for _, node in if m.question then question(b, m.question) else {} do
 		table.insert(body, node)
 	end
 	for j, t in m.tools or {} do
-		table.insert(body, tool(i, j, t))
+		table.insert(body, tool(b, i, j, t))
 	end
 	return ui.node("message", { key = "m" .. i, chatPart = "reply", author = m.by or bot.name, time = m.time, continued = follows }, body)
 end
 
 local function view(b: Block): any
 	local bot = hooks.bot(b.id)
-	if not bot then
+	if not bot or not bot.loaded then
 		return { main = ui.col({ ui.node("spinner", { label = "Loading" }) }) }
 	end
 	local rows = {}
@@ -207,11 +222,9 @@ local function report(b: Block)
 	local stuck = hooks.stuck(b.id)[1]
 	local state, kind, msg = "idle", nil, nil
 	if ask then
-		state, kind, msg = "blocked", "permission", ask.tool.title .. (if ask.tool.target ~= "" then ": " .. ask.tool.target else "")
+		state, kind, msg = "blocked", "permission", ask.title .. (if ask.tool.target ~= "" then ": " .. ask.tool.target else "")
 	elseif asked then
 		state, kind, msg = "blocked", "question", asked.question.text
-	elseif bot.wants then
-		state, kind, msg = "blocked", "question", bot.last
 	elseif bot.working then
 		state, msg = "working", if stuck then stuck.name .. " needs your OK in its own chat" else bot.working
 	end
@@ -224,6 +237,27 @@ end
 
 -- Input -------------------------------------------------------------------------------------------------------------
 
+-- The options ticked of a question, by their places.
+local function ticked(b: Block, q: any): { number }
+	local out = {}
+	for k in q.options do
+		if b.picks[q.id .. ":" .. k] then
+			table.insert(out, k)
+		end
+	end
+	return out
+end
+
+-- What was typed: the answer to an open question that takes words, else a message.
+local function say(b: Block, bot: any, text: string)
+	local open = bot.questions[1]
+	if open and open.question.words then
+		hooks.reply(b.id, open.question.id, ticked(b, open.question), text)
+	else
+		hooks.send(b.id, text)
+	end
+end
+
 local function submit(b: Block)
 	local bot = hooks.bot(b.id)
 	if not bot then
@@ -232,7 +266,7 @@ local function submit(b: Block)
 	local text = string.match(b.draft, "^%s*(.-)%s*$") or ""
 	if text ~= "" then
 		b.draft, b.caret = "", 0
-		hooks.send(b.id, text)
+		say(b, bot, text)
 	elseif bot.asks[1] and hooks.enter() then
 		hooks.answer(b.id, true)
 	end
@@ -304,19 +338,26 @@ local function event(b: Block, ev: any)
 			b.caret = bytes(b.draft, ev.cursor)
 		end
 	elseif ev.ev == "send" then
-		hooks.send(b.id, ev.text)
+		local bot = hooks.bot(b.id)
+		if bot then
+			say(b, bot, ev.text)
+		end
 	elseif ev.ev == "action" then
 		local i, j = string.match(ev.id, "t(%d+)%-(%d+)$")
-		local qid, k = string.match(ev.act, "^pick:([^:]+):(%d+)$")
+		local act, about = string.match(ev.act, "^(%a+):(.+)$")
 		if i and (ev.act == "allow" or ev.act == "deny") then
 			hooks.answer(b.id, ev.act == "allow", i .. "." .. j)
-		elseif qid then
+		elseif act == "tick" then
+			b.picks[about :: string] = if b.picks[about :: string] then nil else true
+			b.cx:render()
+		elseif act == "pick" then
+			local qid, k = string.match(about :: string, "^(.*):(%d+)$")
+			hooks.reply(b.id, qid :: string, { tonumber(k) :: number }, "")
+		elseif act == "done" or act == "skip" then
 			local bot = hooks.bot(b.id)
-			for _, o in if bot then bot.questions else {} do
-				if o.question.id == qid then
-					hooks.reply(b.id, qid, o.question.options[tonumber(k) :: number])
-					break
-				end
+			local open = if bot then bot.questions[1] else nil
+			if open and open.question.id == about then
+				hooks.reply(b.id, about, if act == "done" then ticked(b, open.question) else {}, "")
 			end
 		elseif ev.act == "stop" then
 			hooks.stop(b.id)
@@ -326,8 +367,12 @@ local function event(b: Block, ev: any)
 			local bot = hooks.bot(b.id)
 			if bot and not b.fetching then
 				b.shown += MORE
+				if bot.n - b.shown + 1 >= bot.first then
+					b.cx:render()
+					return
+				end
 				b.fetching = true
-				hooks.older(b.id, math.max(1, bot.n - b.shown + 1), function()
+				hooks.older(b.id, function()
 					b.fetching = nil
 					b.cx:render()
 				end)
@@ -346,7 +391,7 @@ local function draw()
 	local ids = stale
 	stale = {}
 	for _, b in blocks do
-		if ids[b.id] then
+		if ids[b.id] and hooks.bot(b.id) ~= nil then
 			if hooks.bot(b.id) == false then
 				b.cx:exit(0)
 			else
@@ -378,6 +423,17 @@ end
 
 function phone.owns(pane: number): boolean
 	return blocks[pane] ~= nil
+end
+
+-- The bots that have a block.
+function phone.ids(): { string }
+	local out = tern.json.array()
+	for _, b in blocks do
+		if not table.find(out, b.id) then
+			table.insert(out, b.id)
+		end
+	end
+	return out
 end
 
 -- The blocks that show bot `id`.
@@ -427,8 +483,9 @@ function phone.start(h: Hooks)
 		init = function(cx, args, saved)
 			local id = if saved then saved.id else args[1] or ""
 			local draft = if saved then saved.draft else ""
-			local b: Block = { id = id, cx = cx, draft = draft, caret = #draft, shown = SHOWN, said = "", sent = setmetatable({}, { __mode = "k" }) :: any }
+			local b: Block = { id = id, cx = cx, draft = draft, caret = #draft, shown = SHOWN, said = "", sent = setmetatable({}, { __mode = "k" }) :: any, picks = {} }
 			blocks[cx.pane] = b
+			hooks.shown()
 			phone.changed(id)
 			return b
 		end,
@@ -442,6 +499,7 @@ function phone.start(h: Hooks)
 		end,
 		unmount = function(b)
 			blocks[b.cx.pane] = nil
+			hooks.shown()
 		end,
 		key = key,
 		event = event,

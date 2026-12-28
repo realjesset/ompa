@@ -1,6 +1,5 @@
 --!strict
 -- Pictures waiting in a bot's composer. Their data stays in files until the message goes; the panel gets previews.
--- The bot is told where each picture's file is, so pasted ones are kept for a day.
 local tern = require("tern")
 
 local images = {}
@@ -24,11 +23,11 @@ function images.attach(bot: any, how: string, toast: (level: string, text: strin
 	bot.attaching = how
 	tern.process.run({ "/bin/sh", tern.plugin.dir .. "/bin/attach.sh", how, out }, function(r)
 		bot.attaching = nil
-		local w, h, mime, name, path = string.match(r.stdout, "^(%d+) (%d+) (%S+) ([^\n]*)\n([^\n]*)")
-		if r.status == 0 and w and path and path ~= "" then
+		local w, h, mime, name = string.match(r.stdout, "^(%d+) (%d+) (%S+) ([^\n]*)")
+		if r.status == 0 and w then
 			local thumb_bytes = tern.fs.read(out .. ".thumb.jpg")
 			table.insert(bot.images, { id = id, w = tonumber(w), h = tonumber(h), mime = mime, name = name,
-				thumb = tern.base64.encode(thumb_bytes), file = out .. ".raw", path = path })
+				thumb = tern.base64.encode(thumb_bytes), file = out .. ".raw" })
 			tern.fs.remove(out .. ".thumb.jpg")
 		elseif r.status == 2 then
 			toast("error", "Couldn't read that image")
@@ -55,13 +54,6 @@ function images.detach(bot: any, id: string): boolean
 	return false
 end
 
--- omp's own wording for a picture's file (its image-attachment.md). omp says it itself only for files it opened.
-local SOURCE = [[The user attached an image as `[Image #%d]` in their visible message.
-
-Source path: `%s`
-
-The image is attached to this message — do not `read` the file just to view it again. Use the source path with file tools only when you need the file's bytes — to copy, upload, or pass it to a tool that cannot take an image.]]
-
 -- `text` with a marker for every waiting picture: the ones it doesn't name go at its end.
 function images.marked(bot: any, text: string): string
 	for k in bot.images or {} do
@@ -73,28 +65,20 @@ function images.marked(bot: any, text: string): string
 	return text
 end
 
--- Takes the waiting pictures: previews for the transcript, what omp is sent, and `text` as omp's own composer
--- would send it: markers with sizes, then what only the bot reads.
-function images.take(bot: any, text: string): (any, any, string)
+-- Takes the waiting pictures: previews for the transcript, and what the engine is sent.
+function images.take(bot: any): (any, any)
 	local list = bot.images
 	if not list or #list == 0 then
-		return nil, nil, text
+		return nil, nil
 	end
-	local prompt = string.gsub(text, "%[Image #(%d+)%]", function(digits)
-		local image = list[tonumber(digits)]
-		return if image then string.format("[Image #%s, %dx%d]", digits, image.w, image.h) else nil
-	end)
 	local shown, content = {}, {}
-	for k, image in list do
-		prompt ..= "\n\n" .. string.format(SOURCE, k, image.path)
+	for _, image in list do
 		table.insert(shown, { w = image.w, h = image.h, name = image.name, thumb = image.thumb })
-		if bot.live then
-			table.insert(content, { type = "image", data = tern.base64.encode(tern.fs.read(image.file)), mimeType = image.mime })
-		end
+		table.insert(content, { type = "image", data = tern.base64.encode(tern.fs.read(image.file)), mimeType = image.mime })
 		forget(image)
 	end
 	bot.images = {}
-	return shown, content, prompt
+	return shown, content
 end
 
 function images.previews(bot: any): any

@@ -25,6 +25,7 @@ found=$(theirs)
 if [ -z "$found" ] || older "${found%%	*}" "$mine"; then
 	commit=$(sed -n 's/.*"commit": *"\([0-9a-f]*\)".*/\1/p' "$here/.tern-origin.json" 2>/dev/null)
 	[ -n "$commit" ] || { echo "This copy of ompa doesn't say which version it is. Install it again: tern plugin install github.com/realjesset/ompa/plugin --force" >&2; exit 2; }
+	echo "ompa: installing" >&2 # engine.luau tells the user
 	omp plugin install "github:realjesset/ompa#$commit" >&2 || exit 2
 	found=$(theirs)
 	[ -n "$found" ] || { echo "omp has no ompa after installing it" >&2; exit 2; }

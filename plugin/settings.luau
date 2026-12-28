@@ -1,90 +1,82 @@
 --!strict
--- The plugin's own settings: their defaults, what each may be, and what the user changed. store.luau keeps the
--- changes, prefs.luau draws them.
+-- The settings. Those of the whole team are the engine's, and the same on every screen; what only Tern has is kept
+-- here. prefs.luau draws both.
 local tern = require("tern")
 local data = require("./data")
+local engine = require("./engine")
 
 local settings = {}
 
-settings.defaults = {
+local OWN: { [string]: any } = {
 	-- Chat
 	start = false, -- show the team when a window opens
 	enter = true, -- Enter in an empty message allows the step that waits
-	steps = 3, -- how many of a long run of steps show
 	motion = true,
 	phone = true, -- a chat block for each bot, which the phone app shows
-	browser = "auto", -- host browser CLI backend: "auto", "agent-browser", "ardia", "playwright", or "container"
 	-- Notifications, while Tern is in the background
 	tell_needs = true,
 	tell_done = false,
 	tell_routine = true,
 	tell_sound = true,
-	-- What a new bot starts with
-	bot_model = "", -- "" is omp's default
-	bot_effort = "medium",
-	bot_access = data.access[1],
-	bot_mode = "tabs",
-	bot_place = "own",
-	bot_setup = true, -- its own model furnishes its space right after it is made
-	-- Getting better
-	learn = "auto", -- saving skills and tools: "auto", "ask" or "off"
-	evolve = true, -- bots may offer changes to ompa's own code
 	-- Workers
 	most = 12,
 	reuse = true,
 	worker_model = "", -- "" is omp's default
-	worker_effort = "", -- "" is omp's default
-	-- Teamwork
-	talk = true, -- bots may message each other and use groups
-	hops = 10, -- how often in a row before the user has to say something
-} :: { [string]: any }
-
-local RANGES: { [string]: { number } } = { steps = { 1, 12 }, most = { 1, 12 }, hops = { 1, 30 } }
-
-local function ids(list: { any }): { [string]: boolean }
-	local out = {}
-	for _, item in list do
-		out[item.id or item] = true
-	end
-	return out
-end
-
-local worker_efforts = ids(data.efforts)
-worker_efforts[""] = true
-local CHOICES: { [string]: { [string]: boolean } } = {
-	bot_effort = ids(data.efforts),
-	bot_access = ids(data.access),
-	bot_mode = ids(data.modes),
-	bot_place = ids(data.places),
-	browser = { auto = true, ["agent-browser"] = true, ardia = true, playwright = true, container = true },
-	learn = { auto = true, ask = true, off = true },
-	worker_effort = worker_efforts,
+	worker_effort = "",
+}
+-- The engine's own defaults (the omp half's src/engine/settings.ts), to show what was changed.
+local SHARED: { [string]: any } = {
+	steps = 3, talk = true, hops = 10, learn = "auto", browser = "auto", login = false,
+	bot_model = "", bot_effort = "", bot_access = "ask", bot_place = "space",
 }
 
-local changed: { [string]: any } = {}
+settings.defaults = table.clone(OWN)
+for key, value in SHARED do
+	settings.defaults[key] = value
+end
 
--- `value` as setting `key` can take it, or nil.
+local changed: { [string]: any } = tern.kv.get("settings") or {}
+local shared: { [string]: any } = table.clone(SHARED)
+
+-- `value` as setting `key` of this half can take it, or nil.
 local function fit(key: string, value: any): any
-	local default = settings.defaults[key]
-	if default == nil or type(value) ~= type(default) then
+	if OWN[key] == nil or type(value) ~= type(OWN[key]) then
 		return nil
-	end
-	local range, choices = RANGES[key], CHOICES[key]
-	if range then
-		return math.clamp(math.round(value), range[1], range[2])
-	elseif choices then
-		return if choices[value] then value else nil
+	elseif key == "most" then
+		return math.clamp(math.round(value), 1, 12)
+	elseif key == "worker_effort" and value ~= "" and data.effort(value) == value then
+		return nil
 	end
 	return value
 end
 
-function settings.get(key: string): any
-	local value = changed[key]
-	return if value == nil then settings.defaults[key] else value
+local function keep(key: string, value: any)
+	changed[key] = if value == OWN[key] then nil else value
 end
 
--- Takes a setting as the panel sends it: text. Returns whether that was one.
-function settings.set(key: string, text: string): boolean
+function settings.get(key: string): any
+	if OWN[key] == nil then
+		return shared[key]
+	end
+	local value = changed[key]
+	return if value == nil then OWN[key] else value
+end
+
+-- The team's settings, as the engine has them now.
+function settings.take(now: { [string]: any })
+	shared = now
+end
+
+local function tell(change: any, failed: (why: string) -> ())
+	engine.ask("settings", change, function(_, err)
+		if err then
+			failed(err)
+		end
+	end)
+end
+
+-- Takes a setting as the panel sends it: text. Returns whether it shows at once.
+function settings.set(key: string, text: string, failed: (why: string) -> ()): boolean
 	local kind = type(settings.defaults[key])
 	local value: any = text
 	if kind == "boolean" then
@@ -92,41 +84,60 @@ function settings.set(key: string, text: string): boolean
 	elseif kind == "number" then
 		value = tonumber(text)
 	end
+	if SHARED[key] ~= nil then
+		if value ~= nil then
+			tell({ [key] = value }, failed)
+		end
+		return false
+	end
 	value = fit(key, value)
 	if value == nil then
 		return false
 	end
-	changed[key] = if value == settings.defaults[key] then nil else value
+	keep(key, value)
+	tern.kv.set("settings", changed)
 	return true
 end
 
-function settings.reset(key: string)
+-- Setting `key` back to its default, or all of them.
+function settings.reset(key: string, failed: (why: string) -> ())
 	if key == "" then
-		table.clear(changed)
+		changed = {}
+		local all = {}
+		for name in SHARED do
+			all[name] = tern.json.null
+		end
+		tell(all, failed)
+	elseif SHARED[key] ~= nil then
+		tell({ [key] = tern.json.null }, failed)
+		return
 	else
 		changed[key] = nil
 	end
+	tern.kv.set("settings", changed)
+end
+
+-- What ompa 0.5 had saved, where the user has not chosen anew. What this half doesn't know is the engine's or gone.
+function settings.import(saved: { [string]: any })
+	for key, value in saved do
+		local fine = fit(key, value)
+		if fine ~= nil and changed[key] == nil then
+			keep(key, fine)
+		end
+	end
+	tern.kv.set("settings", changed)
 end
 
 -- Every setting with its value now.
 function settings.values(): { [string]: any }
-	local out = table.clone(settings.defaults)
+	local out = table.clone(OWN)
 	for key, value in changed do
 		out[key] = value
 	end
-	return out
-end
-
-function settings.saved(): any
-	return table.clone(changed)
-end
-
--- What an earlier window saved. Anything this version doesn't know is dropped.
-function settings.load(saved: any)
-	table.clear(changed)
-	for key, value in if type(saved) == "table" then saved else {} do
-		changed[key] = fit(key, value)
+	for key, value in shared do
+		out[key] = value
 	end
+	return out
 end
 
 -- omp's flags for a worker.
@@ -142,8 +153,5 @@ function settings.worker_flags(): { string }
 	end
 	return out
 end
-
--- The version in plugin.toml.
-settings.version = string.match(tern.fs.read("plugin.toml"), '\nversion = "([^"]+)"') or "?"
 
 return settings

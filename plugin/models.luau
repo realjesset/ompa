@@ -1,15 +1,15 @@
 --!strict
 -- The models a bot can use: whatever this machine's omp offers. Asking omp takes about a second, so the list is kept
--- with the bots (store.luau) and asked for again when a model is about to be chosen, at most every few minutes.
+-- and asked for again when a model is about to be chosen, at most every few minutes.
 local tern = require("tern")
 
 local models = {}
 
 -- `id` is omp's selector; `key` the same as a node key.
 export type Model = { id: string, key: string, label: string, short: string, provider: string, icon: string }
-export type Catalog = { models: { Model }, providers: { { id: string, label: string, icon: string } }, default: string? }
+export type Catalog = { models: { Model }, providers: { { id: string, label: string, icon: string } }, default: string?, effort: string? }
 
-models.catalog = { models = {}, providers = {} } :: Catalog
+models.catalog = (tern.kv.get("models") or { models = {}, providers = {} }) :: Catalog
 
 local BRANDS = { { "claude", "provider-anthropic" }, { "gpt", "provider-openai" }, { "codex", "provider-openai" }, { "gemini", "provider-google" } }
 
@@ -116,19 +116,26 @@ function models.refresh(done: () -> ())
 	end
 	asked = os.time()
 	local launch = tern.plugin.dir .. "/bin/run.sh"
-	-- Both at once: each is an omp that takes most of a second to start.
-	local roles: any, listing: any = nil, nil
+	-- All at once: each is an omp that takes most of a second to start.
+	local roles: any, listing: any, thinking: any = nil, nil, nil
 	local function finish()
-		if not roles or not listing then
+		if not roles or not listing or not thinking then
 			return
 		end
 		local ok, answer = pcall(tern.json.decode, roles.stdout)
 		local default = if ok and type(answer) == "table" and type(answer.value) == "table" then answer.value.default else nil
-		-- "provider/model:level" names a thinking level too; the bot has its own.
+		-- "provider/model:level" names a thinking level too.
+		local level = if type(default) == "string" then string.match(default, ":(%a+)$") else nil
+		if not level then
+			local known, setting = pcall(tern.json.decode, thinking.stdout)
+			level = if known and type(setting) == "table" and type(setting.value) == "string" then setting.value else nil
+		end
 		default = if type(default) == "string" then string.gsub(default, ":%a+$", "") else nil
 		local fine, listed = pcall(tern.json.decode, listing.stdout)
 		if fine and type(listed) == "table" and type(listed.models) == "table" and #listed.models > 0 then
 			models.catalog = build(listed.models, default)
+			models.catalog.effort = level
+			tern.kv.set("models", models.catalog)
 			done()
 		else
 			asked = nil
@@ -137,6 +144,10 @@ function models.refresh(done: () -> ())
 	end
 	tern.process.run({ "/bin/sh", launch, "omp", "config", "get", "modelRoles", "--json" }, { timeout_ms = 30000 }, function(r)
 		roles = r
+		finish()
+	end)
+	tern.process.run({ "/bin/sh", launch, "omp", "config", "get", "defaultThinkingLevel", "--json" }, { timeout_ms = 30000 }, function(r)
+		thinking = r
 		finish()
 	end)
 	tern.process.run({ "/bin/sh", launch, "omp", "models", "--json" }, { timeout_ms = 60000 }, function(r)

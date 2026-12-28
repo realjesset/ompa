@@ -169,48 +169,9 @@ function parts.count(n: number, what: string): string
 	return n .. " " .. what .. (if n == 1 then "" else "s")
 end
 
--- How many Tern tabs a bot is running; its other workers are helpers inside it.
-function parts.windows(bot: any): number
-	local n = 0
-	for _, w in bot.workers do
-		n += if w.pane then 1 else 0
-	end
-	return n
-end
-
 -- Whether something of this bot's waits for you: a step to allow or a question.
 function parts.needs_you(bot: any): boolean
 	return bot.asking or (bot.questions or 0) > 0
-end
-
--- The two ways a bot can get work done, as cards. With `current` they are a choice already made; without, a first
--- choice with one suggested.
-function parts.modes(S: any, parent: any, key: string, current: string?)
-	local box = kit.el(parent, key, "div", { class = "bots-modes", role = if current then "radiogroup" else "group", ["aria-label"] = "How it works" })
-	for _, mode in S.model.modes do
-		local id = mode.id
-		local on = current == id
-		local card = kit.button(box, id, {
-			class = if on then "bots-mode on" else "bots-mode",
-			role = if current then "radio" else nil,
-			["aria-checked"] = if not current then nil elseif on then "true" else "false",
-			on = { click = function(ui)
-				if not on then
-					S.send(ui, "mode", id)
-				end
-			end },
-		})
-		parts.glyph(card, "i", mode.icon)
-		local txt = kit.el(card, "txt", "span", { class = "bots-mode-txt" })
-		local top = kit.el(txt, "top", "span", { class = "bots-mode-top" })
-		kit.el(top, "t", "span", { class = "bots-mode-t", text = mode.label })
-		if on then
-			parts.glyph(top, "on", "check", "bots-ico bots-mode-check")
-		elseif not current and id == "tabs" then
-			parts.badge(top, "best", "Suggested", "accent")
-		end
-		kit.el(txt, "d", "span", { class = "bots-mode-d", text = mode.detail })
-	end
 end
 
 -- A picture's preview. Panels may not load files, but a drawing may carry its own data. `image` has w, h and thumb.
@@ -353,7 +314,7 @@ local function number_of(day: string): number
 	return 365 * year + year // 4 - year // 100 + year // 400 + (153 * (month - 3) + 2) // 5 + tonumber(d) :: number
 end
 
--- How the day `day` ("2026-12-25", nil for a sample's) reads on `today`.
+-- How the day `day` ("2026-12-25") reads on `today`.
 function parts.day(today: string, day: string?): string
 	if not day or day == today then
 		return "Today"

@@ -5,21 +5,19 @@ local parts = require("parts")
 
 local crew = {}
 
-local STATES: { [string]: string } = { starting = "Starting", working = "Working", you = "Needs you", done = "Done", failed = "Failed" }
+local STATES: { [string]: string } = { starting = "Starting", working = "Working", you = "Needs you" }
 
 local ROOMY = 3 -- workers that get a card with everything on it; more share a grid of one-line cards
 -- What a grid lists first, and how its header counts it.
 local RANKS: { { state: string, one: string, many: string } } = {
 	{ state = "you", one = "needs you", many = "need you" },
-	{ state = "failed", one = "failed", many = "failed" },
 	{ state = "asking", one = "being checked", many = "being checked" },
 	{ state = "working", one = "working", many = "working" },
 	{ state = "starting", one = "starting", many = "starting" },
-	{ state = "done", one = "done", many = "done" },
 }
 
 -- The header of a grid: what its workers are doing in numbers. It folds the grid to a dot per worker.
-local function crew_fold(S: any, box: any, counts: { string }, workers: { any })
+local function crew_fold(S: any, box: any, count: string, workers: { any })
 	local sel = S.model.sel
 	local folded = S.folded[sel] == true
 	local head = kit.button(box, "fold", {
@@ -30,9 +28,7 @@ local function crew_fold(S: any, box: any, counts: { string }, workers: { any })
 		end },
 	})
 	parts.glyph(head, "chev", "chev")
-	for k, text in counts do
-		kit.el(head, "n" .. k, "span", { class = "bots-crew-sum", text = text })
-	end
+	kit.el(head, "n", "span", { class = "bots-crew-sum", text = count })
 	for _, rank in RANKS do
 		local n = 0
 		for _, w in workers do
@@ -64,24 +60,16 @@ function crew.strip(S: any, dock: any, bot: any)
 			end
 		end
 	end
-	local windows = parts.windows(bot)
-	local helpers = #bot.workers - windows
-	local counts = {}
-	if windows > 0 then
-		table.insert(counts, parts.count(windows, "Tern window"))
-	end
-	if helpers > 0 then
-		table.insert(counts, parts.count(helpers, "helper"))
-	end
+	local count = parts.count(#bot.workers, "Tern window")
 	-- One strip per bot, so each keeps its own sideways place.
 	local box = kit.el(dock, "crew-" .. S.model.sel, "div", { class = "bots-measure bots-crew", role = "group", ["aria-label"] = "Work in progress" })
 	if many then
-		crew_fold(S, box, counts, workers)
+		crew_fold(S, box, count, workers)
 		if S.folded[S.model.sel] then
 			return
 		end
 	else
-		kit.el(box, "head", "div", { class = "bots-crew-head", text = table.concat(counts, " · ") })
+		kit.el(box, "head", "div", { class = "bots-crew-head", text = count })
 	end
 	local row = kit.el(box, "row", "div", { class = if many then "bots-crew-row many" else "bots-crew-row" })
 	for _, w in workers do
@@ -92,26 +80,16 @@ function crew.strip(S: any, dock: any, bot: any)
 		if many and doing ~= "" then
 			tip ..= (if tip == "" then "" else " · ") .. doing
 		end
-		local card: any
-		if w.pane then
-			local pane = tostring(w.pane)
-			card = kit.button(row, w.id, {
-				class = class, ["aria-label"] = "Open " .. w.title, title = tip,
-				on = { click = function(ui)
-					S.send(ui, "jump", pane)
-				end },
-			})
-		else
-			-- Another key than a tab's card: this one is no button.
-			card = kit.el(row, "in-" .. w.id, "div", { class = class, title = if many and tip ~= "" then tip else nil })
-		end
+		local pane = tostring(w.pane)
+		local card = kit.button(row, w.id, {
+			class = class, ["aria-label"] = "Open " .. w.title, title = tip,
+			on = { click = function(ui)
+				S.send(ui, "jump", pane)
+			end },
+		})
 		local mark = kit.el(card, "mark", "span", { class = "bots-crew-mark", ["aria-hidden"] = "true" })
 		if w.state == "starting" or w.state == "working" then
 			parts.spinner(mark, "spin")
-		elseif w.state == "done" then
-			parts.glyph(mark, "ok", "check")
-		elseif w.state == "failed" then
-			parts.glyph(mark, "bad", "warn")
 		else
 			kit.el(mark, "dot", "span", { class = "bots-crew-dot" })
 		end
@@ -129,9 +107,7 @@ function crew.strip(S: any, dock: any, bot: any)
 		end
 		local last = kit.el(card, "end", "span", { class = "bots-crew-end" })
 		kit.el(last, "at", "span", { class = "bots-crew-at", text = w.at })
-		if w.pane then
-			parts.glyph(last, "go", "open", "bots-ico bots-crew-go")
-		end
+		parts.glyph(last, "go", "open", "bots-ico bots-crew-go")
 	end
 end
 
