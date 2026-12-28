@@ -62,9 +62,12 @@ const WANTS: Record<string, string> = {
 	deliver: "put something on your computer",
 	space_move: "work somewhere else",
 	my_tool: "run a tool of the team",
+	skill_save: "remember how something is done",
+	tool_save: "save a tool for the team",
+	learned_remove: "forget something it learned",
 };
 /** What a bot that may only look can still ask for. */
-const LOOKS: Record<string, true> = { folder_open: true, space_move: true };
+const LOOKS: Record<string, true> = { folder_open: true, space_move: true, skill_save: true, tool_save: true, learned_remove: true };
 
 /** Entries that belong in a chat; the rest is omp's bookkeeping. */
 export function shown(entry: SessionEntry): boolean {

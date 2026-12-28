@@ -10,7 +10,7 @@ import type { Place } from "./protocol";
 import { eachText } from "./secrets";
 import { openable, type Ran, type Space } from "./space";
 import type { Team } from "./team";
-import { asks, flat, say } from "./tools";
+import { asks, flat, PLACES, say } from "./tools";
 
 const MOST_READ = 60_000;
 const MOST_LINES = 2000;
@@ -48,8 +48,6 @@ const failed = ({ code, err }: Ran): Error => new Error(err.trim() || `Exit code
 function shorten(text: string): string {
 	return text.length <= MOST_READ ? text : `${text.slice(0, MOST_READ / 4)}\n[… ${text.length - MOST_READ} characters left out …]\n${text.slice(-(MOST_READ * 3) / 4)}`;
 }
-
-export const PLACES: Record<Place, string> = { space: "a space of its own", computer: process.platform === "darwin" ? "this Mac" : "this computer" };
 
 /** For every bot: the way from one place to the other. */
 export function moveTool(pi: ExtensionAPI, team: Team, self: string): void {
@@ -185,7 +183,7 @@ export function spaceTools(pi: ExtensionAPI, space: Space, team: Team, self: str
 		approval: free,
 		loadMode: "essential",
 		execute: async (_id, step, signal, _update, ctx) => {
-			browser ??= new Browser(space, ctx.agent.id);
+			browser ??= new Browser(space, ctx.agent.id, () => team.settings.browser);
 			const made = await browser.step(step as Step, signal);
 			return "picture" in made ? { content: [{ type: "image", data: made.picture.toBase64(), mimeType: "image/png" }], details: {} } : say(shorten(made.text.trim()) || "Done.");
 		},

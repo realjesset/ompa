@@ -7,6 +7,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { isApprovalPublicUrl } from "@oh-my-pi/pi-coding-agent/tools/approval-targets";
+import type { Settings } from "./settings";
 import { PATH, type Ran, run, type Space } from "./space";
 
 const SECONDS = 60;
@@ -83,6 +84,8 @@ export class Browser {
 	constructor(
 		readonly space: Space,
 		agent: string,
+		/** What the user has chosen for public pages. */
+		readonly choice: () => Settings["browser"] = () => "auto",
 	) {
 		this.#session = `${space.name}-${agent.replace(/[^\w-]/g, "-")}`;
 	}
@@ -126,7 +129,9 @@ export class Browser {
 		await this.close();
 		this.#signal = signal;
 		const open = isApprovalPublicUrl(page.href);
-		const where = open && agentBrowser() ? "agent-browser" : open && ardia() ? "ardia" : "container";
+		const choice = this.choice();
+		const may = (which: Settings["browser"]): boolean => open && (choice === "auto" || choice === which);
+		const where = may("agent-browser") && agentBrowser() ? "agent-browser" : may("ardia") && ardia() ? "ardia" : "container";
 		if (where === "container") await this.#install(open);
 		this.#where = where;
 		try {

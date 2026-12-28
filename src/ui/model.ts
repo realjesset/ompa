@@ -3,6 +3,7 @@ import { type SessionEntry } from "@oh-my-pi/pi-coding-agent";
 import type { ImageContent } from "@oh-my-pi/pi-ai";
 import { batch, signal } from "@oh-my-pi/pi-tui";
 import type { Ask, AskAnswer, BotView, News, Op, Ops, RoomLine, RoomView, TeamView } from "../engine/protocol";
+import { DEFAULTS } from "../engine/settings";
 import { tagOf } from "../engine/tags";
 import { type Block, blocksOf, type LiveTool, roomBlocks } from "./blocks";
 import type { Question } from "./question";
@@ -36,11 +37,12 @@ const COMMANDS: Choice[] = [
 	{ id: "/soul", label: "/soul", note: "Edit its character" },
 	{ id: "/group", label: "/group", note: "Open a group" },
 	{ id: "/learned", label: "/learned", note: "What your bots learned, to look at or forget" },
+	{ id: "/settings", label: "/settings", note: "Teamwork, learning, browsing and new bots" },
 	{ id: "/remove", label: "/remove", note: "Take it off the team" },
 ];
 
 export class Model {
-	readonly team = signal<TeamView>({ bots: [], rooms: [], routines: [], hops: 10 });
+	readonly team = signal<TeamView>({ bots: [], rooms: [], routines: [], settings: DEFAULTS });
 	readonly sel = signal<string>("monogram");
 	readonly blocks = signal<readonly Block[]>([]);
 	readonly more = signal(false);

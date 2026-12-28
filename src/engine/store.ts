@@ -3,6 +3,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { root, roomPath, soulPath } from "./paths";
 import type { BotSpec, MailDetails, Page, RoomLine, RoomSpec, RoutineSpec } from "./protocol";
+import type { Settings } from "./settings";
 
 /** Work one bot has from another, or a member's turn in a group. */
 export interface Job {
@@ -41,7 +42,7 @@ export interface Saved {
 	inbox: Record<string, InboxItem[]>;
 	/** Bots in the middle of something, and the job it is for. */
 	busy: Record<string, { job?: string; hops: number }>;
-	hops: number;
+	settings: Partial<Settings>;
 }
 
 const FILE = (): string => path.join(root(), "team.json");

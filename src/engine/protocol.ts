@@ -7,6 +7,7 @@ import type { ExtensionApprovalPrompt, ExtensionUIContext, SessionEntry } from "
 import type { ImageContent } from "@oh-my-pi/pi-ai";
 import type { Block } from "../ui/blocks";
 import type { Learned } from "./learn";
+import type { Change, Settings } from "./settings";
 
 /** Raised when an older screen could misread the engine. The engine restarts itself for a newer screen. */
 export const PROTOCOL = 3;
@@ -113,8 +114,7 @@ export interface TeamView {
 	bots: BotView[];
 	rooms: RoomView[];
 	routines: RoutineSpec[];
-	/** Messages between bots in a row before the user has to say something. */
-	hops: number;
+	settings: Settings;
 }
 
 export interface RoomLine {
@@ -168,7 +168,7 @@ export interface Ops {
 	fresh: [{ bot: string }, null];
 	soul: [{ bot: string; text?: string }, string];
 	routine: [{ id: string; on?: boolean; run?: boolean; remove?: boolean }, null];
-	hops: [{ most: number }, null];
+	settings: [Change, Settings];
 	/** Ends the engine; bots at work go on when it next starts. */
 	quit: [Record<string, never>, null];
 }

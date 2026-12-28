@@ -13,13 +13,11 @@ import { NO_CARET, questionOf, QuestionView, toField } from "./question";
 
 /** Rows a picture may take, so it and what it is about fit on a screen. */
 const PICTURE_ROWS = 24;
-/** Longer runs of steps fold into a line. */
-const MOST_STEPS = 3;
 
 /** What omp's own dialogs ask: what `model.ask` holds, or a form of ours. */
-export type Dialog = "ask" | "bot" | "group" | "soul" | "folders" | "learned" | "secret";
+export type Dialog = "ask" | "bot" | "group" | "soul" | "folders" | "learned" | "settings" | "secret";
 /** Commands that open one of our own dialogs. */
-const OPENS: Record<string, Dialog> = { "/soul": "soul", "/group": "group", "/folders": "folders", "/learned": "learned" };
+const OPENS: Record<string, Dialog> = { "/soul": "soul", "/group": "group", "/folders": "folders", "/learned": "learned", "/settings": "settings" };
 
 export interface ScreenOptions {
 	model: Model;
@@ -102,10 +100,10 @@ function StepRow(props: { step: Step; expanded: boolean }): JSXNode {
 	);
 }
 
-function Steps(props: { steps: readonly Step[]; open: boolean }): JSXNode {
-	const { steps, open } = props;
+function Steps(props: { steps: readonly Step[]; open: boolean; most: number }): JSXNode {
+	const { steps, open, most } = props;
 	const busy = steps.some(step => step.state === "running");
-	if (open || steps.length <= MOST_STEPS) return steps.map(step => <StepRow step={step} expanded={open} />);
+	if (open || steps.length <= most) return steps.map(step => <StepRow step={step} expanded={open} />);
 	const pictures = steps.flatMap(step => step.pictures);
 	// While it works, the step it is at; the rest is a number.
 	return [
@@ -147,7 +145,7 @@ function BlockView(props: { block: Block; model: Model }): JSXNode {
 				</col>
 			);
 		case "steps":
-			return () => <col><Steps steps={block.steps} open={model.isOpen(block.id)} /></col>;
+			return () => <col><Steps steps={block.steps} open={model.isOpen(block.id)} most={model.team().settings.steps} /></col>;
 		case "sent": {
 			const to = model.team().bots.find(bot => bot.tag === block.to.replace(/^@/, ""))?.name ?? block.to;
 			return line(`${name} messaged ${to}`, block.failed ? "not delivered" : "", "accent", <md text={plain(block.text)} />);

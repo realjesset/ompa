@@ -1,6 +1,7 @@
 /** The screens with sample data and no engine: `omp --no-extensions -e dev/preview.ts`, then `/bots`. */
 import type { ExtensionAPI } from "@oh-my-pi/pi-coding-agent";
 import type { BotView, Op, Ops, RoomLine, TeamView } from "../src/engine/protocol";
+import { DEFAULTS } from "../src/engine/settings";
 import { MAIL } from "../src/engine/protocol";
 import { nextRun } from "../src/engine/routines";
 import { type Link, Model } from "../src/ui/model";
@@ -106,7 +107,7 @@ const lines: RoomLine[] = [
 
 const bot = (id: string, name: string, role: string, more: Partial<BotView>): BotView => ({ kind: "bot", id, name, tag: id, role, access: "ask", place: "space", where: "Kiri container", unread: 0, state: "ready", line: "", at: ago(5), asks: [], runs: "claude-opus-5-5", ...more });
 const team: TeamView = {
-	hops: 10,
+	settings: DEFAULTS,
 	bots: [
 		bot("monogram", "Monogram", "Runs the agency", { line: "Roger is on it. Wait at expiry, before and after", at: ago(3) }),
 		bot("carl", "Carl", "Fixes bugs, unpaid", {

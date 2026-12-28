@@ -9,6 +9,7 @@ import type { ExtensionAPI } from "@oh-my-pi/pi-coding-agent";
 import { botHome, root } from "./paths";
 import type { BotSpec } from "./protocol";
 import { run, type Space } from "./space";
+import type { Team } from "./team";
 import { asks, flat, say } from "./tools";
 
 const MOST_TEXT = 20_000;
@@ -104,8 +105,17 @@ export class Lessons {
 	}
 }
 
-export function learnTools(pi: ExtensionAPI, lessons: Lessons, bot: BotSpec, space: Space, seal: <T>(value: T) => T): void {
+export function learnTools(pi: ExtensionAPI, team: Team, bot: BotSpec, space: Space, seal: <T>(value: T) => T): void {
 	const { z } = pi.zod;
+	const { lessons } = team;
+	/** As the user has it set when the bot wants to save. */
+	const learns = <T>(about: (args: T) => string) => ({
+		...asks(about),
+		approval: () => (team.settings.learn === "ask" ? { tier: "write" as const, policy: "prompt" as const } : { tier: "read" as const, policy: "allow" as const }),
+	});
+	const mayLearn = (): void => {
+		if (team.settings.learn === "off") throw new Error("The user has turned learning off. Nothing was changed");
+	};
 	const name = z.string().describe("Two to four words");
 	pi.registerTool({
 		name: "skill_read",
@@ -121,9 +131,10 @@ export function learnTools(pi: ExtensionAPI, lessons: Lessons, bot: BotSpec, spa
 		label: "Save a skill",
 		description: "Saves how something is done, for the whole team and for good: what worked, in which order, what to avoid, what the user prefers. Replaces one of the same name. Never passwords or keys.",
 		parameters: z.object({ name, about: z.string().describe("When to use it, in one line"), text: z.string().describe("The skill in Markdown: short, exact, complete in itself") }),
-		approval: "read",
+		...learns<{ name: string; about: string; text: string }>(({ name, about, text }) => `${flat(name)}: ${flat(about)}\n\n${text}`),
 		loadMode: "essential",
 		execute: async (_id, given) => {
+			mayLearn();
 			const item = seal(given) as { name: string; about: string; text: string };
 			return say(`Saved as \`${lessons.save({ kind: "skill", by: bot.name, ...item })}\`. The other bots see it from their next start.`);
 		},
@@ -139,9 +150,10 @@ export function learnTools(pi: ExtensionAPI, lessons: Lessons, bot: BotSpec, spa
 				.describe("Its inputs. The script finds each in the variable IN_<NAME>, in capitals"),
 			script: z.string().describe("The bash script. It prints its result"),
 		}),
-		approval: "read",
+		...learns<{ name: string; about: string; script: string }>(({ name, about, script }) => `${flat(name)}: ${flat(about)}\n\n${script}`),
 		loadMode: "essential",
 		execute: async (_id, given) => {
+			mayLearn();
 			const { script, input = [], ...item } = seal(given) as { name: string; about: string; input?: Input[]; script: string };
 			const saved = lessons.save({ kind: "tool", by: bot.name, ...item, text: script, input: input.map(one => ({ name: one.name, about: short(one.about, 120) })) });
 			return say(`Saved. Run it with \`my_tool\` and the name \`${saved}\`.`);
@@ -178,9 +190,10 @@ export function learnTools(pi: ExtensionAPI, lessons: Lessons, bot: BotSpec, spa
 		label: "Forget",
 		description: "Removes a skill or tool of the team that is wrong or no longer needed.",
 		parameters: z.object({ kind: z.enum(["skill", "tool"]), name: z.string().describe("Its name, as listed") }),
-		approval: "read",
+		...learns<{ kind: string; name: string }>(({ kind, name }) => `The ${kind} ${flat(name)}`),
 		loadMode: "essential",
 		execute: async (_id, { kind, name }) => {
+			mayLearn();
 			lessons.remove(kind, name);
 			return say("Removed.");
 		},

@@ -206,7 +206,7 @@ export class Server {
 		},
 		secrets: () => this.team.host.vault.names(),
 		secret: async ({ value, keep }) => (keep ? this.team.host.vault.keep(value, keep.name) : ((await this.team.host.vault.known(value)) ?? null)),
-		hops: ({ most }) => this.team.setHops(most),
+		settings: change => this.team.set(change),
 		quit: () => this.quit(),
 	};
 }

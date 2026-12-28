@@ -287,6 +287,21 @@ describe("what the team learns", () => {
 		expect(await call("Vanessa", "my_tool", { name: "greet", input: { path: "/x" } }, "once")).toContain("no input called path");
 	});
 
+	test("it asks first, or learns nothing, as the user has it set", async () => {
+		await client.ask("edit", { bot: "vanessa", access: "read" });
+		await client.ask("settings", { learn: "ask" });
+		const item = { name: "secret plan", about: "Never", text: "Do it at noon" };
+		await client.ask("send", { to: "vanessa", text: `do skill_save ${JSON.stringify(item)}` });
+		const ask = await asks("Vanessa");
+		expect(ask.body.kind === "approval" && ask.body.prompt.full).toContain("Do it at noon");
+		await client.ask("answer", { ask: ask.id, value: "deny" });
+		await until("rested", () => bot("Vanessa").state === "ready");
+		await client.ask("settings", { learn: "off" });
+		expect(await call("Vanessa", "skill_save", item)).toContain("turned learning off");
+		await client.ask("settings", { learn: null });
+		expect((await client.ask("learned", {})).some(({ name }) => name === "secret-plan")).toBe(false);
+	});
+
 	test("the user sees it all and can have it forgotten", async () => {
 		expect((await client.ask("learned", {})).map(({ kind, name, by }) => `${kind} ${name} ${by}`)).toEqual(["skill release-notes Monogram", "tool greet Monogram", "tool broken Monogram"]);
 		const left = await client.ask("learned", { forget: [{ kind: "tool", name: "broken" }] });
@@ -325,27 +340,47 @@ describe("between bots", () => {
 	});
 
 	test("they stop after so many messages in a row", async () => {
-		await client.ask("hops", { most: 1 });
+		await client.ask("settings", { hops: 1 });
 		const inner = `do bot_message ${JSON.stringify({ to: "irving", text: "say hi" })}`;
 		await client.ask("send", { to: "monogram", text: `do bot_message ${JSON.stringify({ to: "carl", text: inner })}` });
 		await until("refused", () => model.seen.some(text => text.includes("messages in a row")));
 		await until("all rest", () => team.bots.every(b => b.state === "ready"));
-		await client.ask("hops", { most: 10 });
+		await client.ask("settings", { hops: null });
+	});
+
+	test("they don't at all once the user has turned it off", async () => {
+		await client.ask("settings", { talk: false });
+		expect(await call("Monogram", "bot_message", { to: "@carl", text: "say hi" })).toContain("turned off messages between bots");
+		await client.ask("settings", { talk: null });
+	});
+
+	test("a new bot starts as the settings say, and a bad change alters none of them", async () => {
+		await expect(client.ask("settings", { steps: 5, bot_access: "all" as "ask" })).rejects.toThrow("bot_access can't be");
+		expect(team.settings.steps).toBe(3);
+		expect(await client.ask("settings", { steps: 99, bot_access: "read", bot_place: "computer", bot_effort: " low " })).toMatchObject({ steps: 12, bot_effort: "low" });
+		await client.ask("createBots", { bots: [{ name: "Balthazar", role: "Tries things" }] });
+		await until("on the team", () => team.bots.some(({ id }) => id === "balthazar"));
+		expect(bot("Balthazar")).toMatchObject({ access: "read", place: "computer", effort: "low" });
+		expect(bot("Balthazar").model).toBeUndefined();
+		await client.ask("remove", { id: "balthazar" });
+		await client.ask("settings", { bot_access: null, bot_place: null, bot_effort: null, steps: 4 });
 	});
 
 	test("a bot adds bots after one yes for all of them", async () => {
 		const bots = [{ name: "Roger", job: "Writes release notes", voice: "Short and dry" }, { name: "Review", job: "Looks for security holes", access: "read" }];
+		await client.ask("settings", { bot_place: "computer", bot_access: "full" });
 		await client.ask("send", { to: "monogram", text: `do bot_create ${JSON.stringify({ bots })}` });
 		const ask = await asks("Monogram");
 		// All of what is allowed, and in words.
 		if (ask.body.kind !== "approval") throw new Error("Not an approval");
 		expect(ask.body.title).toBe("Monogram wants to add bots");
-		expect(ask.body.prompt.full).toEndWith("\nRoger: Writes release notes\n  Character: Short and dry\nReview: Looks for security holes (read only)");
+		expect(ask.body.prompt.full).toEndWith("\nRoger: Writes release notes\n  Asks before changes, in a space of its own\n  Character: Short and dry\nReview: Looks for security holes\n  Read only, in a space of its own");
 		expect(team.bots.length).toBe(3);
 		await client.ask("answer", { ask: ask.id, value: "once" });
 		await until("added", () => team.bots.length === 5);
-		// One made by a bot never starts out among the user's files.
-		expect(bot("Review").place).toBe("space");
+		// One made by a bot never starts out among the user's files, even when the user's own bots do.
+		expect([bot("Roger"), bot("Review")].map(({ place, access }) => [place, access])).toEqual([["space", "ask"], ["space", "read"]]);
+		await client.ask("settings", { bot_place: null, bot_access: null });
 		for (const id of ["roger", "review"]) await client.ask("edit", { bot: id, place: "computer" });
 		expect(bot("Review").access).toBe("read");
 		await until("rested", () => bot("Monogram").state === "ready");
@@ -416,6 +451,7 @@ describe("over a restart", () => {
 		expect(team.bots.map(b => b.name)).toEqual(["Monogram", "Irving", "Carl", "Roger", "Review"]);
 		expect(team.rooms.map(r => r.name)).toEqual(["Coupon Fix"]);
 		expect(team.routines.length).toBe(1);
+		expect(team.settings).toMatchObject({ steps: 4, hops: 10, learn: "auto" });
 		expect((await client.ask("history", { to: "monogram" })).items.map(entry => entry.id)).toEqual(chat);
 		await until("Carl went on", () => model.seen.some(text => text.includes("ompa stopped while you were at this")));
 	}, 40_000);

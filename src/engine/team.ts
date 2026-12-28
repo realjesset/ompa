@@ -14,11 +14,12 @@ import type {
 } from "./protocol";
 import { nextRun } from "./routines";
 import { BotSession, type Host } from "./session";
+import { type Change, changed, DEFAULTS, type Settings } from "./settings";
 import { Space } from "./space";
-import { moveTool, PLACES, spaceTools } from "./space-tools";
+import { moveTool, spaceTools } from "./space-tools";
 import { type InboxItem, type Job, load, readSoul, RoomLog, type Saved, save, starterSoul, writeSoul } from "./store";
 import { callsEveryone, reserved, tagOf, tagsIn } from "./tags";
-import { teamTools } from "./tools";
+import { PLACES, teamTools } from "./tools";
 
 const MOST_NAME = 40;
 const MOST_MEMBERS = 8;
@@ -26,7 +27,6 @@ const MOST_MEMBERS = 8;
 const MOST_READ = 24_000;
 /** Times a job is taken up again after the user cut in. */
 const MOST_CUTS = 3;
-const DEFAULT_HOPS = 10;
 
 interface Turn {
 	job?: Job;
@@ -95,7 +95,7 @@ export class Team {
 	readonly lessons = new Lessons();
 	#routines: RoutineSpec[] = [];
 	#jobs: Job[] = [];
-	#hops = DEFAULT_HOPS;
+	#settings: Settings = DEFAULTS;
 	#saveTimer: Timer | undefined;
 	#newsTimer: Timer | undefined;
 	#clock: Timer | undefined;
@@ -118,7 +118,7 @@ export class Team {
 	// ─── State ────────────────────────────────────────────────────────────
 
 	#restore(saved: Saved): void {
-		this.#hops = saved.hops;
+		this.#settings = { ...DEFAULTS, ...saved.settings };
 		this.#routines = saved.routines;
 		this.#jobs = saved.jobs;
 		for (const spec of saved.rooms) this.#rooms.set(spec.id, { spec, log: new RoomLog(spec.id), hops: 0, seen: new Map() });
@@ -154,10 +154,10 @@ export class Team {
 			tools: pi => {
 				teamTools(pi, this, spec.id, session.seal);
 				moveTool(pi, this, spec.id);
-				learnTools(pi, this.lessons, spec, space, session.seal);
+				learnTools(pi, this, spec, space, session.seal);
 				if (spec.place === "space") spaceTools(pi, space, this, spec.id);
 			},
-			prompt: () => guide(spec, space.home, readSoul(spec.id), this.roster(spec.id), this.lessons.list()),
+			prompt: () => guide(spec, space.home, readSoul(spec.id), this.roster(spec.id), this.lessons.list(), this.#settings.learn !== "off"),
 		});
 		const bot: Bot = { spec, session, space, inbox: [], asks: [], line, at, stale: false };
 		this.#bots.set(spec.id, bot);
@@ -184,7 +184,7 @@ export class Team {
 			jobs: this.#jobs,
 			inbox,
 			busy,
-			hops: this.#hops,
+			settings: this.#settings,
 		};
 	}
 
@@ -233,7 +233,7 @@ export class Team {
 				};
 			}),
 			routines: this.#routines,
-			hops: this.#hops,
+			settings: this.#settings,
 		};
 	}
 
@@ -310,9 +310,11 @@ export class Team {
 			if (!bot.role.trim()) throw new Error(`Give ${bot.name} one job`);
 			tags.add(tag);
 		}
-		const ids = bots.map(({ voice, name, role, access = "ask", place = "space", ...rest }) => {
+		const { bot_access, bot_place, bot_model, bot_effort } = this.#settings;
+		const ids = bots.map(({ voice, name, role, access = bot_access, place = bot_place, model = bot_model, effort = bot_effort }) => {
 			const id = this.#newId(name);
-			this.#add({ id, name: name.trim(), role: oneLine(role, 120), access, place, unread: 0, ...rest }, starterSoul(name.trim(), role.trim(), voice));
+			const mind = { ...(model ? { model } : {}), ...(effort ? { effort } : {}) };
+			this.#add({ id, name: name.trim(), role: oneLine(role, 120), access, place, unread: 0, ...mind }, starterSoul(name.trim(), role.trim(), voice));
 			return id;
 		});
 		this.#changed();
@@ -431,9 +433,15 @@ export class Team {
 		this.#changed();
 	}
 
-	setHops(most: number): void {
-		this.#hops = Math.min(30, Math.max(1, Math.round(most)));
+	get settings(): Settings {
+		return this.#settings;
+	}
+
+	/** They count at once, also for bots at work. */
+	set(change: Change): Settings {
+		this.#settings = changed(this.#settings, change);
 		this.#changed();
+		return this.#settings;
 	}
 
 	// ─── Talking ──────────────────────────────────────────────────────────
@@ -542,14 +550,19 @@ export class Team {
 		return made;
 	}
 
+	mayTalk(): void {
+		if (!this.#settings.talk) throw new Error("The user has turned off messages between bots. Do it yourself, or tell them who would be needed");
+	}
+
 	/** `from` writes to `to`. The answer wakes it. */
 	message(from: string, to: string, text: string): string {
+		this.mayTalk();
 		const sender = this.#need(from);
 		const target = this.find(to);
 		if (!target || !this.#bots.has(target)) throw new Error(`There is no bot called ${to}. Call \`bots\` for the team`);
 		if (target === from) throw new Error("That is you");
 		const hops = (sender.turn?.hops ?? 0) + 1;
-		if (hops > this.#hops) throw new Error(`The bots have written ${this.#hops} messages in a row. Tell the user where things stand; they have to say something before you go on`);
+		if (hops > this.#settings.hops) throw new Error(`The bots have written ${this.#settings.hops} messages in a row. Tell the user where things stand; they have to say something before you go on`);
 		const parent = sender.turn && !sender.turn.freed ? sender.turn.job : undefined;
 		const job = this.#job({ to: target, from, text, hops, ...(parent ? { parent: parent.id } : {}) });
 		parent?.waits.push(job.id);
@@ -669,8 +682,8 @@ export class Team {
 			const members = room.spec.members.filter(member => member !== from);
 			const tags = tagsIn(text, tag => members.some(member => tagOf(this.#need(member).spec.name) === tag));
 			const all = callsEveryone(text) || (from === "user" && !tags.length);
-			const called = all ? members : members.filter(member => tags.includes(tagOf(this.#need(member).spec.name)));
-			if (called.length && room.hops >= this.#hops) this.#say(id, "note", `Paused after ${room.hops} messages between bots. Write something to go on.`);
+			const called = from !== "user" && !this.#settings.talk ? [] : all ? members : members.filter(member => tags.includes(tagOf(this.#need(member).spec.name)));
+			if (called.length && room.hops >= this.#settings.hops) this.#say(id, "note", `Paused after ${room.hops} messages between bots. Write something to go on.`);
 			else {
 				for (const member of called) {
 					if (!this.#jobs.some(job => job.room === id && job.to === member && !this.#started(job))) this.#job({ to: member, room: id, text, hops: room.hops + 1 });

@@ -10,6 +10,7 @@ import { decodeInput } from "@oh-my-pi/pi-tui/driver/input/decoder";
 import { detectPastedSecrets, secretEnds } from "@oh-my-pi/pi-coding-agent/secrets/detect";
 import { cfgSecretsEnabled, isSecretsPasteEnabled } from "@oh-my-pi/pi-coding-agent/secrets/settings";
 import type { Access, Ask, AskAnswer, Place } from "../engine/protocol";
+import type { Change } from "../engine/settings";
 import type { Model } from "./model";
 import { escape } from "./question";
 import { type Dialog, Screen } from "./screen";
@@ -81,20 +82,20 @@ async function put(ctx: ExtensionContext, model: Model, settings: Settings, ask:
 	}
 }
 
+const PLACES: [Place, string][] = [["space", "Its own container"], ["computer", "This computer"]];
+const ACCESS: [Access, string][] = [["ask", "Ask before changes"], ["read", "Only read"], ["full", "Change anything"]];
+/** One choice of several, with the one of now chosen. */
+const pick = (name: string, legend: string, options: readonly (readonly [string, string])[], now: string): string =>
+	`<fieldset><legend>${legend}</legend>${options.map(([value, label]) => `<label><input type="radio" name="${name}" value="${value}"${value === now ? " checked" : ""}> ${label}</label>`).join("")}</fieldset>`;
+
 async function newBot(ctx: ExtensionContext, model: Model): Promise<void> {
+	const { bot_access, bot_place } = model.team.peek().settings;
 	const answers = await form(ctx, `<form>
 <p><label>Name <input type="text" name="name" required placeholder="Norm"></label></p>
 <p><label>What it does <input type="text" name="role" required placeholder="Researches and reads the docs"></label></p>
 <p><label>How it talks and works, if you care <textarea name="voice"></textarea></label></p>
-<fieldset><legend>Where does it work? In its own container it sees only the folders you open to it</legend>
-<label><input type="radio" name="place" value="space" checked> Its own container</label>
-<label><input type="radio" name="place" value="computer"> This computer</label>
-</fieldset>
-<fieldset><legend>What may it do with your files?</legend>
-<label><input type="radio" name="access" value="ask" checked> Ask before changes</label>
-<label><input type="radio" name="access" value="read"> Only read</label>
-<label><input type="radio" name="access" value="full"> Change anything</label>
-</fieldset></form>`);
+${pick("place", "Where does it work? In its own container it sees only the folders you open to it", PLACES, bot_place)}
+${pick("access", "What may it do with your files?", ACCESS, bot_access)}</form>`);
 	const { name, role, voice, access, place } = (answers?.data ?? {}) as Record<string, string | undefined>;
 	if (!name?.trim()) return;
 	const allowed: Access = access === "read" || access === "full" ? access : "ask";
@@ -126,6 +127,26 @@ async function folders(ctx: ExtensionContext, model: Model): Promise<void> {
 	if (!answers) return;
 	const { keep } = (answers.data ?? {}) as { keep?: string | string[] };
 	await model.run(model.link.ask("folders", { bot: chat.id, keep: [keep ?? []].flat() }));
+}
+
+async function settings(ctx: ExtensionContext, model: Model): Promise<void> {
+	const now = await model.run(model.link.ask("settings", {}));
+	if (!now) return;
+	const answers = await form(ctx, `<form>
+${pick("talk", "May bots message each other?", [["yes", "Yes"], ["no", "No"]], now.talk ? "yes" : "no")}
+<p><label>Messages between them in a row before you have to say something <input type="number" name="hops" min="1" max="30" value="${now.hops}"></label></p>
+${pick("learn", "How do they save skills and tools?", [["auto", "By themselves"], ["ask", "Ask me first"], ["off", "Not at all"]], now.learn)}
+${pick("browser", "What do bots in a container open public pages in? Never with your sign-ins", [["auto", "The best there is"], ["agent-browser", "agent-browser"], ["ardia", "Ardia"], ["container", "Only a browser in the container"]], now.browser)}
+<p><label>Steps shown before a run of them folds <input type="number" name="steps" min="1" max="12" value="${now.steps}"></label></p>
+${pick("bot_place", "Where does a new bot work?", PLACES, now.bot_place)}
+${pick("bot_access", "What may a new bot do with your files?", ACCESS, now.bot_access)}
+<p><label>A new bot's model; empty is omp's own <input type="text" name="bot_model" value="${escape(now.bot_model)}"></label></p>
+<p><label>How hard a new bot thinks; empty is omp's own <input type="text" name="bot_effort" value="${escape(now.bot_effort)}"></label></p></form>`);
+	if (!answers) return;
+	const { talk, hops, steps, ...rest } = (answers.data ?? {}) as Record<string, string | number | undefined>;
+	const count = (value: string | number | undefined, had: number): number => (value === undefined || value === "" ? had : Number(value));
+	const change = { bot_model: "", bot_effort: "", ...rest, talk: talk === "yes" || (talk !== "no" && now.talk), hops: count(hops, now.hops), steps: count(steps, now.steps) } as Change;
+	await model.run(model.link.ask("settings", change));
 }
 
 async function learned(ctx: ExtensionContext, model: Model): Promise<void> {
@@ -208,9 +229,9 @@ async function attach(model: Model): Promise<void> {
  * Resolves when the user goes back to omp. omp draws its dialogs under a fullscreen view, so the screen
  * steps aside for one and comes back after it; the model keeps the chat, the draft and the place in it.
  */
-export async function showScreen(ctx: ExtensionContext, model: Model, settings: Settings): Promise<void> {
-	const shape = lookup("composer.shape")?.get(settings) as string | undefined;
-	const hides = isSecretsPasteEnabled(cfgSecretsEnabled.get(settings));
+export async function showScreen(ctx: ExtensionContext, model: Model, omps: Settings): Promise<void> {
+	const shape = lookup("composer.shape")?.get(omps) as string | undefined;
+	const hides = isSecretsPasteEnabled(cfgSecretsEnabled.get(omps));
 	if (hides) void learn(model);
 	for (;;) {
 		const what = await ctx.ui.custom<Dialog | undefined>(
@@ -221,12 +242,12 @@ export async function showScreen(ctx: ExtensionContext, model: Model, settings: 
 		);
 		if (!what) return;
 		if (what !== "ask") {
-			await { bot: newBot, group: newGroup, soul, folders, learned, secret }[what](ctx, model);
+			await { bot: newBot, group: newGroup, soul, folders, learned, settings, secret }[what](ctx, model);
 			continue;
 		}
 		const ask = model.ask;
 		if (!ask) continue;
-		const value = await put(ctx, model, settings, ask);
+		const value = await put(ctx, model, omps, ask);
 		if (value !== undefined) await model.answer(ask, value);
 	}
 }

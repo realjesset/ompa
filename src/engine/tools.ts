@@ -1,5 +1,6 @@
 /** The tools a bot has beside omp's own. */
 import type { ExtensionAPI } from "@oh-my-pi/pi-coding-agent";
+import type { Place } from "./protocol";
 import { whenText } from "./routines";
 import type { Team } from "./team";
 
@@ -9,12 +10,15 @@ export const asks = <T>(about: (args: T) => string) => ({
 	approval: () => ({ tier: "exec" as const, policy: "prompt" as const }),
 	formatApprovalDetails: (args: unknown) => about(args as T),
 });
+export const PLACES: Record<Place, string> = { space: "a space of its own", computer: process.platform === "darwin" ? "this Mac" : "this computer" };
 /** On one line, so that a text can't pass for another entry of the list. */
 export const flat = (text: string) => text.replace(/\s+/g, " ").trim();
 
 /** `seal` takes the user's secrets out of what leaves this chat: omp puts them into a tool's arguments. */
 export function teamTools(pi: ExtensionAPI, team: Team, self: string, seal: <T>(value: T) => T): void {
 	const { z } = pi.zod;
+	/** One made by a bot never starts out among the user's files or free to change them, whatever they have set for their own. */
+	const made = (access?: string) => ({ access: access === "read" || (!access && team.settings.bot_access === "read") ? ("read" as const) : ("ask" as const), place: "space" as const });
 	pi.registerTool({
 		name: "bots",
 		label: "Bots",
@@ -42,14 +46,14 @@ export function teamTools(pi: ExtensionAPI, team: Team, self: string, seal: <T>(
 				name: z.string(),
 				job: z.string().describe("Its one job, in a line"),
 				voice: z.string().optional().describe("How it talks"),
-				access: z.enum(["ask", "read"]).optional().describe("ask: commands and changes ask the user (default). read: it can only look"),
+				access: z.enum(["ask", "read"]).optional().describe("ask: commands and changes ask the user. read: it can only look. As the user has it set when left out"),
 			})).min(1).max(8),
 		}),
 		...asks<{ bots: { name: string; job: string; voice?: string; access?: string }[] }>(({ bots }) =>
-			bots.map(bot => `${flat(bot.name)}: ${flat(bot.job)}${bot.access === "read" ? " (read only)" : ""}${bot.voice ? `\n  Character: ${flat(bot.voice)}` : ""}`).join("\n")),
+			bots.map(bot => `${flat(bot.name)}: ${flat(bot.job)}\n  ${made(bot.access).access === "read" ? "Read only" : "Asks before changes"}, in ${PLACES.space}${bot.voice ? `\n  Character: ${flat(bot.voice)}` : ""}`).join("\n")),
 		loadMode: "essential",
 		execute: async (_id, { bots }) => {
-			team.createBots(seal(bots as { name: string; job: string; voice?: string; access?: "ask" | "read" }[]).map(({ job, ...bot }) => ({ ...bot, role: job })));
+			team.createBots(seal(bots as { name: string; job: string; voice?: string; access?: "ask" | "read" }[]).map(({ job, ...bot }) => ({ ...bot, ...made(bot.access), role: job })));
 			return say(`On the team now:\n${team.roster(self)}`);
 		},
 	});
@@ -67,6 +71,7 @@ export function teamTools(pi: ExtensionAPI, team: Team, self: string, seal: <T>(
 			`${flat(name)}: ${flat(topic)}\nWith ${flat(members.join(", "))}\nFirst message: ${first}`),
 		loadMode: "essential",
 		execute: async (_id, { name, topic, members, first }) => {
+			team.mayTalk();
 			const ids = (members as string[]).map(member => {
 				const id = team.find(member);
 				if (!id) throw new Error(`There is no bot called ${member}`);
