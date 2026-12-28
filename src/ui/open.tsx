@@ -11,9 +11,8 @@ import { detectPastedSecrets, secretEnds } from "@oh-my-pi/pi-coding-agent/secre
 import { cfgSecretsEnabled, isSecretsPasteEnabled } from "@oh-my-pi/pi-coding-agent/secrets/settings";
 import type { Access, Ask, AskAnswer, Place } from "../engine/protocol";
 import type { Model } from "./model";
+import { escape } from "./question";
 import { type Dialog, Screen } from "./screen";
-
-const escape = (text: string): string => text.replace(/[&<>"]/g, char => `&#${char.charCodeAt(0)};`);
 
 /** Shows one of omp's dialogs until it is answered or a key is `taken`, which closes it. `undefined`: closed that way. */
 async function until<T>(ctx: ExtensionContext, taken: (key: KeyEvent) => boolean, show: (signal: AbortSignal) => Promise<T> | undefined): Promise<T | undefined> {
@@ -61,7 +60,7 @@ async function approve(ctx: ExtensionContext, model: Model, settings: Settings, 
 	return undefined;
 }
 
-/** Asks what a bot asked, with the dialog omp would have used. `undefined`: nothing to answer, it was closed or has its answer. */
+/** Asks what the screen has no form for, with the dialog omp would have used. `undefined`: nothing to answer, it was closed or has its answer. */
 async function put(ctx: ExtensionContext, model: Model, settings: Settings, ask: Ask): Promise<AskAnswer | undefined> {
 	const { body } = ask;
 	const name = model.chat?.name ?? "A bot";
@@ -76,7 +75,7 @@ async function put(ctx: ExtensionContext, model: Model, settings: Settings, ask:
 			return answer === undefined ? undefined : answer === "Yes";
 		}
 		case "input":
-			return ui.input(body.title, body.placeholder, { secret: body.secret });
+			return undefined;
 		case "approval":
 			return approve(ctx, model, settings, ask, body.prompt, name);
 	}

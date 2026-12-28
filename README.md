@@ -64,7 +64,7 @@ tern plugin remove ompa                                         # keeps your dat
 
 ### Hands out work, then checks it
 
-A bot splits a job into tasks and shows you all of them on one card. Allow it once and each task starts in a Tern tab of its own. You can open any tab, watch, and type. When a worker stops, the bot reads the result, checks it, and sends it back if it isn't right. It settles technical questions itself; the ones about your product, money or access come to you as buttons.
+A bot splits a job into tasks and shows you all of them on one card. Allow it once and each task starts in a Tern tab of its own. You can open any tab, watch, and type. When a worker stops, the bot reads the result, checks it, and sends it back if it isn't right. It settles technical questions itself; the ones about your product, money or access come to you as a card, with buttons and a field for an answer in your own words.
 
 ### Works as a team
 

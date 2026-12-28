@@ -5,6 +5,7 @@ import { batch, signal } from "@oh-my-pi/pi-tui";
 import type { Ask, AskAnswer, BotView, News, Op, Ops, RoomLine, RoomView, TeamView } from "../engine/protocol";
 import { tagOf } from "../engine/tags";
 import { type Block, blocksOf, type LiveTool, roomBlocks } from "./blocks";
+import type { Question } from "./question";
 
 /** The engine, or sample data. */
 export interface Link {
@@ -56,6 +57,8 @@ export class Model {
 	readonly secrets = signal<readonly string[]>([]);
 	/** Pasted text with something secret in it, until the user has said what to do with that. */
 	pasted: string | undefined;
+	/** The open questions seen so far by their ask, with what was typed in them (see `question.tsx`); undefined for one that omp's dialogs ask. */
+	readonly questions = new Map<string, Question | undefined>();
 	/** First visible row as a block and an offset in it; undefined follows the end. */
 	readonly anchor = signal<{ id: string; row: number } | undefined>(undefined);
 	/** Where the last paint put things. */

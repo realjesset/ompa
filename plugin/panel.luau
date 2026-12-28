@@ -27,6 +27,7 @@ local S: any = {
 	scrolling = false, -- the transcript is moving
 	filling = nil, -- the timer that draws older messages
 	drafts = {}, -- [bot id] = the unsent message
+	answers = {}, -- [bot id, newline, question id] = what is typed in the question's field
 	pics = {}, -- [bot id] = the ids of the pictures its draft names, in order (shots.luau)
 	gone = {}, -- [picture id] = sent or removed, though a model on its way may still list it
 	caret = {}, -- [bot id] = where typing was in the draft, in bytes
@@ -271,7 +272,8 @@ local function resting(): string
 	elseif S.picker then
 		return chat.SEARCH
 	elseif model.tab == "chat" then
-		return chat.draft(model.sel)
+		-- A question takes the keys, but not from who is in the middle of a message.
+		return (S.drafts[model.sel] or "") == "" and chat.answer(S) or chat.draft(model.sel)
 	elseif model.tab == "soul" and model.soul.editing and not model.bots[model.sel].group then
 		return pages.SOURCE
 	elseif model.tab == "routines" and S.routine then
@@ -291,7 +293,7 @@ end
 
 -- Whether `key` is a field. Focus put back on a button does not hold: the keys would go to the terminal.
 local function is_field(key: string): boolean
-	return key == SINK or string.find(key, "/draft%-[^/]*$") ~= nil or string.find(key, "/f%-[^/]*/in$") ~= nil or string.find(key, "/form/what$") ~= nil
+	return key == SINK or string.find(key, "/draft%-[^/]*$") ~= nil or string.find(key, "/q/say/answer$") ~= nil or string.find(key, "/f%-[^/]*/in$") ~= nil or string.find(key, "/form/what$") ~= nil
 		or string.find(key, "/form/when/at$") ~= nil or string.find(key, "/find/q$") ~= nil or string.find(key, "/doc/src$") ~= nil
 end
 
@@ -529,6 +531,8 @@ local function take(ui: any, model: any)
 	shots.sync(S)
 	local soul = model.soul
 	local moved = was == nil or was.sel ~= model.sel or was.tab ~= model.tab or was.open ~= model.open
+		-- A new question, while focus is on the empty message field.
+		or (was.bots[model.sel].questions or 0) < (model.bots[model.sel].questions or 0) and S.focus == chat.draft(model.sel)
 	if S.leaving and listed(model) then
 		ui.cancel(S.leaving)
 		S.leaving = nil
@@ -597,6 +601,11 @@ local function take(ui: any, model: any)
 	for id in S.drafts do
 		if not model.bots[id] then
 			S.drafts[id] = nil
+		end
+	end
+	for id in S.answers do
+		if not model.bots[string.match(id, "^[^\n]*") :: string] then
+			S.answers[id] = nil
 		end
 	end
 	render(ui)

@@ -92,6 +92,26 @@ local function group_key(sel: string, i: number): string
 	return chat.log(sel) .. "/list/g" .. history.group_of(i) .. "/m" .. i
 end
 
+-- The field of the question that has waited longest here.
+function chat.answer(S: any): string?
+	local sel = S.model.sel
+	local left = S.model.bots[sel].questions or 0
+	local L = history.log(S, sel)
+	local found: string? = nil
+	for i = L.n, 1, -1 do
+		if left == 0 then
+			break
+		end
+		local m = L.items[i]
+		if m and m.question and m.question.status == "open" then
+			left -= 1
+			local key = group_key(sel, i) .. "/body/q/say/answer"
+			found = if S.view.has(key) then key else found
+		end
+	end
+	return found
+end
+
 -- Tells the controller where the reader is, roughly: it has Tern's Markdown view drawn for the replies near there.
 function chat.near(S: any, ui: any, L: any)
 	local at = if L.follow then "" else tostring(L.at // 16 * 16 + 8)

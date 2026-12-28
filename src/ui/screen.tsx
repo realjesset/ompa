@@ -1,8 +1,7 @@
 /** @jsxImportSource @oh-my-pi/pi-tui */
 /** The bots screen as nodes: a terminal draws them with `look.ts`, a Tern draws them itself. */
-import { For, type JSXNode, type KeyEvent, type PasteEvent, type Reactive, type TextEdit, type UiNode } from "@oh-my-pi/pi-tui";
+import { computed, For, type JSXNode, type KeyEvent, type PasteEvent, type Reactive, type TextEdit, type UiNode, untrack } from "@oh-my-pi/pi-tui";
 import { detectPastedSecrets } from "@oh-my-pi/pi-coding-agent/secrets/detect";
-import { widgetContext, widgetFor } from "@oh-my-pi/pi-tui/term/widgets";
 import { currentTheme } from "@oh-my-pi/pi-tui/theme/runtime";
 import { botHome, spaceDir } from "../engine/paths";
 import { type Block, label, locked, type Picture, segments, type Step, summary, target } from "./blocks";
@@ -10,6 +9,7 @@ import "./look";
 import { clock } from "./look";
 import { type Model, ROUTINES } from "./model";
 import { fate, fromPath, fromSvg, type Shown, shown } from "./pictures";
+import { NO_CARET, questionOf, QuestionView, toField } from "./question";
 
 /** Rows a picture may take, so it and what it is about fit on a screen. */
 const PICTURE_ROWS = 24;
@@ -183,16 +183,20 @@ function applyEdit(model: Model, edit: TextEdit): void {
 export function Screen(options: ScreenOptions): JSXNode {
 	const { model, size } = options;
 	let field: UiNode | undefined;
-	const type = (send: (widget: NonNullable<ReturnType<typeof widgetFor>>, cx: ReturnType<typeof widgetContext>) => boolean | undefined): boolean => {
-		const widget = field && widgetFor(field);
-		if (!field || !widget) return false;
-		return send(widget, widgetContext([field], { focus: () => {}, pageRows: 10 })) ?? false;
-	};
 	const wide = (): boolean => size().columns >= 96;
 	const move = (by: number): void => {
 		const rows = model.rows;
 		const at = rows.indexOf(model.sel.peek());
 		void model.open(rows[(at + by + rows.length) % rows.length] ?? "");
+	};
+
+	/** By its id: news of the team comes with the same question in a new object. */
+	const asked = computed(() => model.ask?.id);
+	const question = () => (asked() ? untrack(() => questionOf(model)) : undefined);
+	/** The question, while the keys are its. */
+	const answering = () => {
+		const form = question();
+		return form?.focused() ? form : undefined;
 	};
 
 	/** The routine a first `d` named; the notice saying so is what arms the second. */
@@ -220,6 +224,12 @@ export function Screen(options: ScreenOptions): JSXNode {
 	const onKey = (key: KeyEvent): boolean => {
 		if (key.kind === "release") return true;
 		const inList = !wide() && model.list.peek();
+		const form = inList ? undefined : untrack(answering);
+		if (form && !["ctrl+n", "ctrl+g", "ctrl+o", "ctrl+c", "shift+up", "shift+down", "pageUp", "pageDown"].includes(key.id)) {
+			model.notice.set(undefined);
+			form.key(key);
+			return true;
+		}
 		const empty = model.draft.peek().text === "";
 		const choices = model.choices();
 		if (choices.length && !inList) {
@@ -269,10 +279,17 @@ export function Screen(options: ScreenOptions): JSXNode {
 			case "tab":
 				if (!wide()) model.list.set(!model.list.peek());
 				return true;
+			case "shift+tab":
+				untrack(question)?.focused.set(true);
+				return true;
 			case "enter": {
 				if (inList) return model.list.set(false), true;
-				const ask = model.ask;
-				if (ask && empty) return options.dialog("ask"), true;
+				if (model.ask && empty) {
+					const form = untrack(question);
+					if (form) form.focused.set(true);
+					else options.dialog("ask");
+					return true;
+				}
 				const text = model.draft.peek().text.trim();
 				if (text === "/soul" || text === "/group" || text === "/folders") {
 					model.draft.set({ text: "", cursor: 0 });
@@ -283,11 +300,14 @@ export function Screen(options: ScreenOptions): JSXNode {
 		}
 		if (inList) return true;
 		if (model.sel.peek() === ROUTINES) return onRoutines(key) || true;
-		return type((widget, cx) => widget.key?.(field!, key, cx));
+		return toField(field, (widget, node, cx) => widget.key?.(node, key, cx));
 	};
 
 	const keys = (): string => {
 		if (model.sel() === ROUTINES) return "j/k routine   space pause   r run now   d delete   ↑↓ chat   esc back";
+		const form = answering();
+		if (form) return form.hint();
+		if (question()) return `shift+tab answer   ${wide() ? "↑↓ chat" : "tab chats"}   ctrl+o details   esc back`;
 		const wait = model.nextWaiting() ? "ctrl+g next that waits   " : "";
 		return wide() ? `↑↓ chat   ${wait}ctrl+o details   ctrl+n new bot   / commands   esc back` : `tab chats   ${wait}ctrl+o details   esc back`;
 	};
@@ -298,6 +318,7 @@ export function Screen(options: ScreenOptions): JSXNode {
 					ref={(node: UiNode) => (field = node)}
 					text={() => model.draft().text}
 					cursor={() => model.draft().cursor}
+					term={() => (answering() ? NO_CARET : {})}
 					placeholder={() => (model.chat ? `Message ${model.chat.name}, @ brings in another bot` : "")}
 					maxLines={8}
 					onEdit={(edit: TextEdit) => applyEdit(model, edit)}
@@ -308,12 +329,21 @@ export function Screen(options: ScreenOptions): JSXNode {
 	const onPaste = (paste: PasteEvent): boolean => {
 		// Controls other than tab and new line would reach the terminal as they are.
 		const text = paste.text.replace(/\r\n?/g, "\n").replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "");
+		const form = untrack(answering);
+		if (form) {
+			const { body } = model.ask ?? {};
+			// Only a message can carry a hidden secret; an answer would show it to the model.
+			if (options.hides && !(body?.kind === "input" && body.secret) && detectPastedSecrets(text).length) {
+				model.notice.set("That looks like a secret, and an answer can't hide it. Press esc and paste it in a message");
+			} else form.paste({ ...paste, text });
+			return true;
+		}
 		if (options.hides && model.chat && detectPastedSecrets(text).length) {
 			model.pasted = text;
 			options.dialog("secret");
 			return true;
 		}
-		return type((widget, cx) => widget.paste?.(field!, paste, cx));
+		return toField(field, (widget, node, cx) => widget.paste?.(node, paste, cx));
 	};
 	const term = { model };
 	return (
@@ -335,7 +365,12 @@ export function Screen(options: ScreenOptions): JSXNode {
 						</col>
 					)
 				}
-				{() => model.ask && <col key="ask" role="ompa.ask" term={term} />}
+				{() => {
+					if (!asked()) return null;
+					const form = question();
+					if (!form) return <col key="ask" role="ompa.ask" term={term} />;
+					return <QuestionView question={form} name={untrack(() => model.chat?.name) ?? "A bot"} />;
+				}}
 				{() => model.choices().length > 0 && <col key="choices" role="ompa.choices" term={term} />}
 				{() => model.notice() && <text key="notice" spans={[{ t: model.notice() ?? "", s: "error" }]} truncate="end" />}
 				{() => model.images().length > 0 && <text key="notice" spans={[{ t: `${model.images().length} picture${model.images().length > 1 ? "s" : ""} attached`, s: "accent" }]} />}

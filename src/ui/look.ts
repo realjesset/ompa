@@ -10,6 +10,7 @@ import type { Theme } from "@oh-my-pi/pi-tui/theme/contract";
 import { whenText } from "../engine/routines";
 import { type Block, locked } from "./blocks";
 import { type Chat, type Model, ROUTINES } from "./model";
+import type { Question } from "./question";
 
 /** From here on the list stands beside the chat. */
 export const WIDE = 96;
@@ -282,7 +283,47 @@ function questions(html: string): string[] {
 	return [...fieldQuestions(form).values(), ...form.cards.map(cardQuestion)].filter(Boolean);
 }
 
-/** What needs the user, pinned above the composer: never up in the scroll. */
+/** A question answered where it stands. When it is taller than its room, the row with the highlight stays in sight. */
+function paintQuestion(node: UiNode, cx: PaintContext): Painted {
+	const { question, name } = term<{ question: Question; name: string }>(node);
+	const { theme } = cx;
+	const width = Math.min(cx.width, MEASURE);
+	const inner = width - 4;
+	const box = theme.symbols.box;
+	const edge = (text: string): string => theme.fg(question.focused() ? "warning" : "borderMuted", text);
+	const here = `s${question.at()}`;
+	const rows: string[] = [];
+	const hits: Hit[] = [];
+	let cursor: Painted["cursor"];
+	let active = { from: 0, to: 0 };
+	for (const child of node.children()) {
+		const painted = cx.paint(child, inner);
+		const key = child.key();
+		const [, stop] = /^s(\d+)$/.exec(key ?? "") ?? [];
+		if (stop) hits.push({ row: rows.length, col: 0, width, height: painted.rows.length, node, item: stop });
+		if (key === here) active = { from: rows.length, to: rows.length + painted.rows.length };
+		if (painted.cursor) cursor = { row: painted.cursor.row + rows.length, col: painted.cursor.col + 2 };
+		rows.push(...painted.rows);
+	}
+	const room = Math.max(1, (cx.height ?? rows.length + 2) - 2);
+	const top = rows.length > room ? Math.min(active.from, Math.max(0, active.to - room)) : 0;
+	const border = (left: string, text: string, right: string): string => {
+		const said = text ? ` ${truncate(text, inner - 2)} ` : "";
+		return `${edge(left + box.horizontal)}${said}${edge(box.horizontal.repeat(Math.max(0, width - 3 - visibleWidth(said))) + right)}`;
+	};
+	const below = rows.length - top - room;
+	return {
+		rows: [
+			border(box.topLeft, bold(theme.fg("warning", `${name} asks`)), box.topRight),
+			...rows.slice(top, top + room).map(row => `${edge(box.vertical)} ${padTo(row, inner)} ${edge(box.vertical)}`),
+			border(box.bottomLeft, below > 0 ? dim(theme, `${below} more line${below > 1 ? "s" : ""}`) : "", box.bottomRight),
+		],
+		hits: hits.map(hit => ({ ...hit, row: hit.row - top + 1 })).filter(hit => hit.row > 0 && hit.row <= room),
+		...(cursor && cursor.row >= top && cursor.row < top + room ? { cursor: { row: cursor.row - top + 1, col: cursor.col } } : {}),
+	};
+}
+
+/** What needs the user and is no question of ours (see `question.tsx`), pinned above the composer: never up in the scroll. */
 function paintAsk(node: UiNode, cx: PaintContext): Painted {
 	const { model } = term<{ model: Model }>(node);
 	const ask = model.ask;
@@ -337,7 +378,7 @@ function paintChoices(node: UiNode, cx: PaintContext): Painted {
 
 for (const [role, painter] of [
 	["ompa.screen", paintScreen], ["ompa.list", paintList], ["ompa.chat", paintChat], ["ompa.head", paintHead], ["ompa.log", paintLog],
-	["ompa.routines", paintRoutines], ["ompa.ask", paintAsk], ["ompa.choices", paintChoices], ["ompa.indent", paintIndent], ["ompa.strip", paintStrip],
+	["ompa.routines", paintRoutines], ["ompa.ask", paintAsk], ["ompa.question", paintQuestion], ["ompa.choices", paintChoices], ["ompa.indent", paintIndent], ["ompa.strip", paintStrip],
 ] as const) defineRolePainter("col", role, painter);
 
 /** The wheel scrolls; a click on a folded line opens it. */
@@ -347,6 +388,15 @@ defineRoleWidget("col", "ompa.log", {
 		if (mouse.button === "wheel-up" || mouse.button === "wheel-down") model.scroll(mouse.button === "wheel-up" ? -3 : 3);
 		else if (mouse.button === "left" && mouse.action === "press" && hit.item) model.turn(hit.item);
 		else return false;
+		return true;
+	},
+});
+
+/** A click chooses an answer, or goes to where one is typed. */
+defineRoleWidget("col", "ompa.question", {
+	mouse(node, mouse, _at, _cx, hit) {
+		if (mouse.button !== "left" || mouse.action !== "press" || !hit.item) return false;
+		term<{ question: Question }>(node).question.click(Number(hit.item));
 		return true;
 	},
 });
