@@ -243,10 +243,15 @@ describe("between bots", () => {
 	});
 
 	test("a bot adds bots after one yes for all of them", async () => {
-		const bots = [{ name: "Herald", job: "Writes release notes" }, { name: "Review", job: "Looks for security holes", access: "read" }];
+		const bots = [{ name: "Herald", job: "Writes release notes", voice: "Short and dry" }, { name: "Review", job: "Looks for security holes", access: "read" }];
 		await client.ask("send", { to: "foreman", text: `do bot_create ${JSON.stringify({ bots })}` });
 		const ask = await asks("Foreman");
-		expect(JSON.stringify(ask.body)).toContain("Looks for security holes");
+		// All of what is allowed, and in words.
+		expect(ask.body).toEqual({
+			kind: "approval",
+			title: "Foreman wants to add bots",
+			detail: "Herald: Writes release notes\n  Character: Short and dry\nReview: Looks for security holes (read only)",
+		});
 		expect(team.bots.length).toBe(3);
 		await client.ask("answer", { ask: ask.id, value: "once" });
 		await until("added", () => team.bots.length === 5);

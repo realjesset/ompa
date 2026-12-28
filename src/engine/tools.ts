@@ -4,8 +4,13 @@ import { whenText } from "./routines";
 import type { Team } from "./team";
 
 const say = (text: string) => ({ content: [{ type: "text" as const, text }], details: {} });
-/** Asks the user whatever the bot's permission is, and tells them what for. */
-const asks = <T>(about: (args: T) => string) => (args: unknown) => ({ tier: "exec" as const, policy: "prompt" as const, reason: about(args as T) });
+/** Asks the user whatever the bot's permission is, and shows them all of what they allow in plain lines. */
+const asks = <T>(about: (args: T) => string) => ({
+	approval: () => ({ tier: "exec" as const, policy: "prompt" as const }),
+	formatApprovalDetails: (args: unknown) => about(args as T),
+});
+/** On one line, so that a text can't pass for another entry of the list. */
+const flat = (text: string) => text.replace(/\s+/g, " ").trim();
 
 export function teamTools(pi: ExtensionAPI, team: Team, self: string): void {
 	const { z } = pi.zod;
@@ -39,7 +44,8 @@ export function teamTools(pi: ExtensionAPI, team: Team, self: string): void {
 				access: z.enum(["ask", "read"]).optional().describe("ask: commands and changes ask the user (default). read: it can only look"),
 			})).min(1).max(8),
 		}),
-		approval: asks<{ bots: { name: string; job: string; access?: string }[] }>(({ bots }) => bots.map(bot => `${bot.name}: ${bot.job}${bot.access === "read" ? " (read only)" : ""}`).join("\n")),
+		...asks<{ bots: { name: string; job: string; voice?: string; access?: string }[] }>(({ bots }) =>
+			bots.map(bot => `${flat(bot.name)}: ${flat(bot.job)}${bot.access === "read" ? " (read only)" : ""}${bot.voice ? `\n  Character: ${flat(bot.voice)}` : ""}`).join("\n")),
 		loadMode: "essential",
 		execute: async (_id, { bots }) => {
 			team.createBots((bots as { name: string; job: string; voice?: string; access?: "ask" | "read" }[]).map(({ job, ...bot }) => ({ ...bot, role: job })));
@@ -56,7 +62,8 @@ export function teamTools(pi: ExtensionAPI, team: Team, self: string): void {
 			members: z.array(z.string()).min(1).max(8).describe("Their @tags. Add yourself if you take part"),
 			first: z.string().describe("Your opening message; tag whoever should start"),
 		}),
-		approval: asks<{ name: string; topic: string; members: string[] }>(({ name, topic, members }) => `${name}: ${topic}\nWith ${members.join(", ")}`),
+		...asks<{ name: string; topic: string; members: string[]; first: string }>(({ name, topic, members, first }) =>
+			`${flat(name)}: ${flat(topic)}\nWith ${flat(members.join(", "))}\nFirst message: ${first}`),
 		loadMode: "essential",
 		execute: async (_id, { name, topic, members, first }) => {
 			const ids = (members as string[]).map(member => {
@@ -80,8 +87,8 @@ export function teamTools(pi: ExtensionAPI, team: Team, self: string): void {
 			days: z.array(z.number().int().min(0).max(6)).min(1).optional().describe("0 is Sunday. Every day when left out"),
 			every: z.number().int().min(5).max(10_080).optional().describe("Minutes"),
 		}),
-		approval: asks<{ name: string; task: string; at?: string; days?: number[]; every?: number }>(({ name, task, at, days, every }) =>
-			`${name}, ${whenText(at ? { at, days: days ?? [0, 1, 2, 3, 4, 5, 6] } : { every: every ?? 0 })}\n${task}`),
+		...asks<{ name: string; task: string; at?: string; days?: number[]; every?: number }>(({ name, task, at, days, every }) =>
+			`${flat(name)}, ${whenText(at ? { at, days: days ?? [0, 1, 2, 3, 4, 5, 6] } : { every: every ?? 0 })}\n${task}`),
 		loadMode: "essential",
 		execute: async (_id, { name, task, at, days, every }) => {
 			if ((at === undefined) === (every === undefined)) throw new Error("Give either `at` or `every`");

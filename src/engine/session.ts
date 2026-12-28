@@ -45,6 +45,16 @@ export interface Hooks {
 	prompt(): string;
 }
 
+/** What a tool call asks for, in words; other tools go by their names. */
+const WANTS: Record<string, string> = {
+	bash: "run a command",
+	write: "write a file",
+	edit: "edit a file",
+	bot_create: "add bots",
+	group_create: "open a group",
+	routine_add: "add a routine",
+};
+
 /** Entries that belong in a chat; the rest is omp's bookkeeping. */
 export function shown(entry: SessionEntry): boolean {
 	return entry.type === "message" || entry.type === "custom_message" || entry.type === "compaction";
@@ -169,12 +179,13 @@ export class BotSession {
 			approve: async (prompt, options): Promise<ExtensionApprovalAnswer> => {
 				// A bot that may only look is refused at once; its prompt says so too.
 				if (this.spec.access === "read") return "deny";
-				const newline = prompt.full.indexOf("\n");
+				const [head = "", ...detail] = prompt.full.split("\n");
+				const tool = /^Allow tool: (.+)$/.exec(head)?.[1];
 				const value = await ask(
 					{
 						kind: "approval",
-						title: newline < 0 ? prompt.full : prompt.full.slice(0, newline),
-						detail: newline < 0 ? "" : prompt.full.slice(newline + 1),
+						title: tool ? `${this.spec.name} wants to ${WANTS[tool] ?? `use ${tool}`}` : head,
+						detail: detail.join("\n"),
 						...(prompt.session ? { session: prompt.session } : {}),
 					},
 					{ signal: options?.signal, toolCallId: options?.toolCallId },

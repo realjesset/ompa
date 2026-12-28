@@ -4,11 +4,11 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { fakeModel } from "./model";
 
-setDefaultTimeout(60_000);
+setDefaultTimeout(150_000);
 // A socket path is short, so not the system's long temp folder.
 const dir = fs.realpathSync(fs.mkdtempSync("/tmp/ompa-l-"));
 const model = fakeModel();
-const env = { ...process.env, PI_CODING_AGENT_DIR: dir, OMPA_IDLE_MS: "9000" } as Record<string, string>;
+const env = { ...process.env, PI_CODING_AGENT_DIR: dir, OMPA_IDLE_MS: "25000" } as Record<string, string>;
 const alive = (pid: number) => {
 	try {
 		process.kill(pid, 0);
@@ -21,20 +21,30 @@ const alive = (pid: number) => {
 /** A terminal's omp with a tiny extension that uses ompa's launcher as the screens do. */
 async function terminal(body: string): Promise<string> {
 	const file = path.join(dir, `probe-${Bun.hash(body)}.ts`);
-	const out = `${file}.out`;
+	const told = Promise.withResolvers<string>();
+	using ear = Bun.serve({
+		port: 0,
+		hostname: "127.0.0.1",
+		async fetch(request) {
+			told.resolve(await request.text());
+			return new Response();
+		},
+	});
 	fs.writeFileSync(file, `import { engine } from ${JSON.stringify(path.join(import.meta.dir, "../src/launch.ts"))};
 export default pi => pi.on("session_start", async () => {
-	let text;
-	try { const client = await engine(() => {}, () => {}); text = await (async () => { ${body} })(); }
+	let text, heard = () => {};
+	try { const client = await engine(news => heard(news), () => {}); text = await (async () => { ${body} })(); }
 	catch (error) { text = "ERROR " + error.stack; }
-	await Bun.write(${JSON.stringify(out)}, String(text));
+	await fetch(${JSON.stringify(ear.url.href)}, { method: "POST", body: String(text) });
 });`);
-	const omp = Bun.spawn(["omp", "--mode", "rpc", "--no-session", "--no-extensions", "-e", file], { cwd: dir, env, stdin: "pipe", stdout: "ignore", stderr: "ignore" });
-	for (let i = 0; i < 700 && !fs.existsSync(out); i++) await Bun.sleep(50);
-	await Bun.sleep(50);
-	omp.kill("SIGKILL");
-	await omp.exited;
-	return fs.readFileSync(out, "utf8");
+	const omp = Bun.spawn(["omp", "--mode", "rpc", "--no-session", "--no-extensions", "-e", file], { cwd: dir, env, stdin: "pipe", stdout: "ignore", stderr: "pipe" });
+	const errors = new Response(omp.stderr).text();
+	try {
+		return await Promise.race([told.promise, omp.exited.then(async code => `omp ended with ${code}: ${await errors}`)]);
+	} finally {
+		omp.kill("SIGKILL");
+		await omp.exited;
+	}
 }
 const hello = `return (await client.ask("hello", { protocol: 1, build: "t" })).pid`;
 
@@ -52,10 +62,16 @@ test("outlives its terminal, is shared, and ends by itself", async () => {
 	expect(first).toMatch(/^\d+$/);
 	const pid = Number(first);
 	expect(alive(pid)).toBe(true);
-	const line = await terminal(`for (let i = 0; i < 200; i++) { const { team, pid } = await client.ask("hello", { protocol: 1, build: "t" }); if (team.bots[0].line.includes("finished")) return pid; await Bun.sleep(50); } return "never"`);
+	const line = await terminal(`const finished = team => team.bots[0].line.includes("finished");
+	const later = Promise.withResolvers();
+	heard = news => { if (news.ev === "team" && finished(news.team)) later.resolve(); };
+	const { team, pid } = await client.ask("hello", { protocol: 1, build: "t" });
+	if (!finished(team)) await later.promise;
+	return pid`);
 	expect(Number(line)).toBe(pid);
-	// Nothing to do and nobody looking.
-	for (let i = 0; i < 400 && alive(pid); i++) await Bun.sleep(50);
+	// Nothing to do and nobody looking. A real wait: the engine is a detached process with a clock of its own,
+	// not a child whose end we could await, and connecting to it would keep it alive.
+	for (let i = 0; i < 1000 && alive(pid); i++) await Bun.sleep(50);
 	expect(alive(pid)).toBe(false);
 	// The next terminal starts it again, with the chat.
 	const again = await terminal(`return JSON.stringify([(await client.ask("hello", { protocol: 1, build: "t" })).pid, (await client.ask("history", { to: "foreman" })).items.length])`);
