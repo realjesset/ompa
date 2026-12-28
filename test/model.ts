@@ -37,6 +37,8 @@ export function fakeModel(): FakeModel {
 			const body = (await request.json()) as { messages: Message[]; tools?: { function: { name: string } }[] };
 			const last = body.messages.findLast(message => message.role === "user" || message.role === "tool");
 			const text = textOf(last?.content ?? "");
+			// omp once asks a model it doesn't know whether it thinks; that belongs to no test.
+			if (text.startsWith("What is 17 times 23?")) return Response.json({ error: { message: "not for the test", type: "invalid_request_error" } }, { status: 400 });
 			seen.push(text);
 			bodies.push(JSON.stringify(body, (key, value) => (key === "image_url" ? undefined : value)));
 			images.push(body.messages.flatMap(m => (Array.isArray(m.content) ? m.content : []).flatMap(p => (p.image_url ? [Buffer.from(p.image_url.url.split(",")[1] ?? "", "base64")] : []))));

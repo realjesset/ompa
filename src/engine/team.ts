@@ -72,7 +72,12 @@ function whereOf({ place, box }: BotSpec): string {
 }
 
 const oneLine = (text: string, most = 160): string => {
-	const line = text.replace(/\s+/g, " ").trim();
+	const line = text
+		.replace(/^\s*(?:`{3,}.*$|(?:#{1,6}|[-*>])\s+)/gm, "")
+		.replace(/!?\[([^\]]*)\]\([^)\s]*\)/g, "$1")
+		.replace(/\*\*|`/g, "")
+		.replace(/\s+/g, " ")
+		.trim();
 	return line.length > most ? `${line.slice(0, most - 1)}…` : line;
 };
 

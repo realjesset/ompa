@@ -9,7 +9,7 @@ const ACCESS: Record<Access, string> = {
 };
 
 const BOX = {
-	container: "It is a container: Debian Linux, you are root, `apt-get` works.",
+	container: "It is a container: Debian Linux, you are root, `apt-get` works. Little is there at first, not even curl or python3: `space_setup` installs what you need.",
 	sandbox: "It is a sandbox on the user's Mac: you are not root and there is no package manager. Put programs in `~/.local/bin`.",
 };
 
@@ -19,6 +19,7 @@ function space(bot: BotSpec, home: string): string {
 
 - **You see none of the user's files** until they open a folder to you: \`folder_open\` with the exact path. It opens to read. Work on a copy in your home and \`deliver\` the result.${bot.access === "read" ? " You are read only: you can't change a folder of theirs or deliver anything, so tell them what you found." : ""}
 - **Results leave with \`deliver\`.** The user does not see what stays in your home.
+- **Pages** open with \`browser\`, without the user's sign-ins. Never send, buy or post anything there without their yes.
 - What has to happen on their computer itself you can't do from here. Say so, or ask with \`space_move\` if they want you there.${open.length ? `\n\nOpen to you, at the same paths as theirs:\n${open.map(folder => `- \`${folder.path}\`, ${folder.write ? "to change too: these are the originals" : "to read only"}`).join("\n")}` : ""}`;
 }
 
@@ -30,7 +31,7 @@ export function guide(bot: BotSpec, home: string, soul: string, team: string): s
 
 You are ${bot.name} (@${tagOf(bot.name)}), one bot of the user's team in ompa. A bot is a lasting teammate with one job, one conversation with the user and its own folder. The user reads you in a chat list, so put the result first and keep it short.
 
-You go on when the user closes the terminal.${own ? "" : " Long work belongs in `task` agents; end your turn when only they are left, and you are woken when they finish."}
+You go on when the user closes the terminal. Long work belongs in \`task\` agents${own ? ", which work in your space and see what you see" : ""}; end your turn when only they are left, and you are woken when they finish.
 
 ## Where you work
 ${own ? space(bot, home) : `On the user's computer itself, with their files and programs. Your own folder is \`${home}\`. ${ACCESS[bot.access]} If they want you in a container, ask with \`space_move\`.`}

@@ -12,7 +12,7 @@ import type { BotSpec } from "./protocol";
 
 const HOME = os.homedir();
 const MAC = process.platform === "darwin";
-const PATH = [process.env.PATH, "/opt/homebrew/bin", "/usr/local/bin", path.join(HOME, ".local/bin")].join(":");
+export const PATH = [process.env.PATH, "/opt/homebrew/bin", "/usr/local/bin", path.join(HOME, ".local/bin")].join(":");
 const BASE = "debian:stable-slim";
 const MEMORY = "4g";
 const START_MS = 60_000;
@@ -27,10 +27,10 @@ export interface Ran {
 	err: string;
 }
 
-async function run(argv: string[], { stdin, signal, seconds = 60 }: { stdin?: string; signal?: AbortSignal; seconds?: number } = {}): Promise<Ran> {
+export async function run(argv: string[], { stdin, signal, seconds = 60, env }: { stdin?: string; signal?: AbortSignal; seconds?: number; env?: Record<string, string> } = {}): Promise<Ran> {
 	const child = Bun.spawn(argv, {
 		cwd: "/",
-		env: { ...process.env, PATH },
+		env: { ...process.env, PATH, ...env },
 		stdin: stdin === undefined ? "ignore" : Buffer.from(stdin),
 		stdout: "pipe",
 		stderr: "pipe",
@@ -157,7 +157,8 @@ export class Space {
 		return next;
 	}
 
-	get #name(): string {
+	/** What its container is called. */
+	get name(): string {
 		return `ompa-${this.spec.id}-${Bun.hash(botDir(this.spec.id)).toString(36)}`;
 	}
 
@@ -188,7 +189,7 @@ export class Space {
 		const { box } = this.spec;
 		if (box?.kind !== "container") return;
 		const cli = this.#cli();
-		const name = this.#name;
+		const { name } = this;
 		const own = `ompa-space/${name}`;
 		if (!fs.existsSync(this.#hold)) await must(["mkfifo", "-m", "600", this.#hold], "The space could not be prepared");
 		const look = async (): Promise<{ on: boolean; shape: string } | undefined> => {
@@ -232,7 +233,7 @@ export class Space {
 
 	/** `command` as it runs in the space, for this machine. */
 	#argv(command: string[]): string[] {
-		if (this.spec.box?.kind === "container") return [...this.#cli(), "exec", "-i", "-w", this.home, this.#name, ...command];
+		if (this.spec.box?.kind === "container") return [...this.#cli(), "exec", "-i", "-w", this.home, this.name, ...command];
 		const bins = [path.join(HOME, ".bun/bin"), path.join(HOME, ".cargo/bin"), ...new Bun.Glob("*/*/bin").scanSync({ cwd: fs.existsSync(TOOLS[4] ?? "") ? (TOOLS[4] ?? "/") : "/var/empty", absolute: true, onlyFiles: false })];
 		const own = [path.join(this.home, ".local/bin"), path.join(this.home, "bin")];
 		const cert = ["/opt/homebrew/etc/ca-certificates/cert.pem", "/etc/ssl/cert.pem"].find(file => fs.existsSync(file));
@@ -315,8 +316,8 @@ export class Space {
 		await this.#last;
 		const { box } = this.spec;
 		if (box?.kind !== "container" || !(await up(box))) return;
-		await run([...this.#cli(), "rm", "-f", this.#name]);
-		await run([...this.#cli(), "rmi", `ompa-space/${this.#name}`]);
+		await run([...this.#cli(), "rm", "-f", this.name]);
+		await run([...this.#cli(), "rmi", `ompa-space/${this.name}`]);
 	}
 }
 

@@ -4,6 +4,7 @@
  */
 import type { ExtensionAPI, ExtensionContext } from "@oh-my-pi/pi-coding-agent";
 import { logger, VERSION } from "@oh-my-pi/pi-coding-agent";
+import { postmortem } from "@oh-my-pi/pi-utils";
 import manifest from "../../package.json";
 import { Vault } from "./secrets";
 import { Server } from "./server";
@@ -27,12 +28,13 @@ export default function engine(pi: ExtensionAPI): void {
 }
 
 async function start(pi: ExtensionAPI, ctx: ExtensionContext): Promise<void> {
-	let ending = false;
-	const end = async () => {
-		if (ending) return;
-		ending = true;
+	let closed: Promise<void> | undefined;
+	const close = (): Promise<void> => {
 		server.close();
-		await server.team.close();
+		return server.team.close();
+	};
+	const end = async () => {
+		await (closed ??= close());
 		process.exit(0);
 	};
 	const server = new Server(`${manifest.version}+${VERSION}`, () => void setTimeout(end, 20));
@@ -45,5 +47,6 @@ async function start(pi: ExtensionAPI, ctx: ExtensionContext): Promise<void> {
 		else if (Date.now() - quiet >= IDLE_MS) void end();
 	}, Math.min(IDLE_MS, 15_000));
 	quiet = Date.now();
-	for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"] as const) process.on(signal, () => void end());
+	// omp ends the process on a signal, once what is registered here is done.
+	postmortem.register("ompa", () => (closed ??= close()), { exitOnly: true });
 }

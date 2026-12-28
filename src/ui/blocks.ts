@@ -202,7 +202,7 @@ export function segments(text: string): Segment[] {
 
 const LABELS: Record<string, string> = {
 	bash: "Bash", read: "Read", edit: "Edit", write: "Write", grep: "Grep", glob: "Glob", find: "Find", web_search: "Search", task: "Agents", ask: "Asked you", eval: "Eval",
-	todo: "Todo", wait: "Wait", space_setup: "Set up space", folder_open: "Open folder", deliver: "Deliver", space_move: "Move",
+	todo: "Todo", wait: "Wait", browser: "Browser", space_setup: "Set up space", folder_open: "Open folder", deliver: "Deliver", space_move: "Move",
 	bots: "Team", bot_create: "Add bots", group_create: "Open group", routine_add: "Add routine", routine_list: "Routines", routine_remove: "Remove routine",
 };
 export const label = (name: string): string => LABELS[name] ?? name.replace(/^mcp__/, "").replaceAll("_", " ");
@@ -210,7 +210,8 @@ export const label = (name: string): string => LABELS[name] ?? name.replace(/^mc
 /** The one argument that says what a step is about. */
 export function target(step: Step): string {
 	const { args } = step;
-	for (const key of ["command", "path", "pattern", "query", "url", "name", "from", "i"]) {
+	if (step.name === "task" && Array.isArray(args.tasks)) return args.tasks.map((task, i) => (typeof task?.name === "string" ? task.name : `Helper ${i + 1}`)).join(", ");
+	for (const key of ["command", "path", "pattern", "query", "url", "name", "from", "i", "action"]) {
 		const value = args[key];
 		if (typeof value === "string" && value.trim()) return value.trim().split("\n")[0] ?? "";
 	}

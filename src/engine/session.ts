@@ -133,6 +133,16 @@ export class BotSession {
 		const own = spec.place === "space";
 		if (own) await this.space.choose();
 		lookup("tools.approvalMode")?.override(settings, spec.access === "full" ? "yolo" : "always-ask");
+		// omp runs a helper without the bot's rules when it is isolated or in a thread of its own.
+		lookup("task.isolation.enabled")?.override(settings, false);
+		lookup("task.workerThreads")?.override(settings, 0);
+		if (own) {
+			// The user's other omp sessions are theirs.
+			lookup("task.crossInstance")?.override(settings, false);
+			// A helper can do no more there than the bot, which is free in its space.
+			const policies = lookup("tools.approval");
+			policies?.override(settings, { task: "allow", ...(policies.get(settings) as object) });
+		}
 		const { session, setToolUIContext } = await createAgentSession({
 			cwd: home,
 			agentDir: getAgentDir(),

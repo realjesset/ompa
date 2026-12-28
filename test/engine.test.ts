@@ -18,6 +18,7 @@ process.env.PI_CODING_AGENT_DIR = dir;
 const { Client } = await import("../src/client");
 const { root, botHome, socketPath, spaceDir } = await import("../src/engine/paths");
 const { Space } = await import("../src/engine/space");
+const { Browser } = await import("../src/engine/browse");
 const model = fakeModel();
 const omp = Bun.which("omp");
 if (!omp) throw new Error("These tests need omp on PATH");
@@ -115,6 +116,11 @@ describe("a bot", () => {
 		expect(page.items.map(entry => entry.type)).toEqual(["message", "message"]);
 		const files = [...new Bun.Glob("**/*.jsonl").scanSync(path.join(dir, "sessions"))];
 		expect(files.length).toBe(1);
+	});
+
+	test("the list shows a reply's words without their marks", async () => {
+		await client.ask("send", { to: "monogram", text: "say # **Done**: see [the `plan`](https://a.b/c), 2 * 3 is 6" });
+		await until("the line", () => bot("Monogram").line === "Done: see the plan, 2 * 3 is 6");
 	});
 
 	test("streams to who watches, and watching marks it read", async () => {
@@ -575,15 +581,65 @@ describe("in a space of its own", () => {
 			await call("Norm", "grep", { pattern: "NOT", path: dir }),
 			await call("Norm", "glob", { path: `${dir}/*` }),
 			await call("Norm", "eval", { language: "py", code: `print(open("${mine}").read())` }),
-			await call("Norm", "task", { i: "x", context: "None", tasks: [{ task: `do read {"path":"${mine}"}`, solutionSpace: "one" }] }),
 			await call("Norm", "read", { path: `file://${mine}` }),
 			await call("Norm", "read", { path: "session://" }),
 		]) expect(said).not.toContain(marker);
 		expect(model.bodies.filter(body => body.includes(marker) && !body.includes("open(")).length).toBe(0);
 		const offered = model.tools.at(-1) ?? [];
 		expect(offered).toContain("bash");
-		for (const name of ["eval", "task", "glob", "grep", "lsp", "debug"]) expect(offered).not.toContain(name);
+		for (const name of ["eval", "glob", "grep", "lsp", "debug"]) expect(offered).not.toContain(name);
 	}, 90_000);
+
+	/** Has Norm start a helper whose first step is `order`, and returns all its model was sent. */
+	const helper = async (order: string): Promise<string[]> => {
+		await client.ask("fresh", { bot: "norm" });
+		const from = model.bodies.length;
+		// A plain @ would name the file in the user's own message, and what the user names is theirs to show.
+		const args = JSON.stringify({ i: "x", context: "None", tasks: [{ task: order, solutionSpace: "one" }] }).replaceAll("@", "\\u0040");
+		await client.ask("send", { to: "norm", text: `do task ${args}` });
+		await until("a helper's step", () => model.seen.length >= from + 4 || (bot("Norm").state === "ready" && model.seen.length >= from + 2), 60_000);
+		await Bun.sleep(500);
+		await client.ask("stop", { to: "norm" });
+		await until("rests", () => bot("Norm").state === "ready");
+		return model.bodies.slice(from);
+	};
+
+	test("a helper works in the space too, and sees no more than the bot", async () => {
+		await helper(`Go.\ndo bash {"command":"echo from-helper > helper.txt; cat ${mine}; pwd"}`);
+		expect(fs.readFileSync(path.join(files(), "helper.txt"), "utf8")).toBe("from-helper\n");
+		for (const order of [
+			`Go.\ndo read {"path":"${mine}"}`,
+			`Go.\ndo grep {"pattern":"NOT","path":"${dir}"}`,
+			`Go.\ndo eval {"language":"py","code":"print(open('${mine}').read())"}`,
+			`Go.\ndo folder_open {"path":"${shared}","why":"x"}`,
+		]) expect((await helper(order)).filter(body => body.includes(marker))).toEqual([]);
+		// omp itself would put the file into the task, so such a helper never starts.
+		for (const name of [mine, `"${mine}"`, path.relative(botHome("norm"), mine)]) {
+			const sent = await helper(`Look at @${name} please`);
+			expect(sent.filter(body => body.includes(marker))).toEqual([]);
+			expect(sent.at(-1)).toContain("can't name files of the user's");
+		}
+		expect(bot("Norm").folders ?? []).toEqual([]);
+		const offered = model.tools[model.systems.findLastIndex(system => system.includes("the space of the bot that started you"))] ?? [];
+		expect(offered).toContain("bash");
+		expect(offered).toContain("browser");
+		for (const name of ["eval", "grep", "glob", "folder_open", "deliver", "space_move", "bot_message", "routine_add"]) expect(offered).not.toContain(name);
+	}, 180_000);
+
+	test("the browser opens only pages, and takes no options for steps", async () => {
+		for (const [step, said] of [
+			[{ action: "look" }, "No page is open"],
+			[{ action: "open", url: `file://${mine}` }, "Only http"],
+			[{ action: "open", url: "--here" }, "Only http"],
+		] as const) expect(await call("Norm", "browser", step)).toContain(said);
+	}, 60_000);
+
+	test("browser steps asked for at once run in order", async () => {
+		const space = new Space({ id: "norm", name: "Norm", role: "", access: "ask", place: "space", unread: 0 }, () => {});
+		const browser = new Browser(space, "order");
+		const said = await Promise.allSettled([browser.step({ action: "open", url: "file:///etc/hosts" }), browser.step({ action: "shot" }), browser.step({ action: "look" }, AbortSignal.abort())]);
+		expect(said.map(end => (end.status === "rejected" ? String(end.reason) : "done"))).toEqual([expect.stringContaining("Only http"), expect.stringContaining("No page is open"), expect.stringContaining("AbortError")]);
+	});
 
 	test("a page on the user's own network is refused", async () => {
 		expect(await call("Norm", "read", { path: `http://127.0.0.1:${model.port}/` })).toContain("own network");
