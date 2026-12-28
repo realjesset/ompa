@@ -264,7 +264,9 @@ local TOPICS: { [string]: { label: string, icon: string } } = {
 	irreversible = { label = "Can't be undone", icon = "shield-alert" },
 }
 
--- A question only you can answer: with a button, or in your own words through the composer.
+local ANSWER_KEYS = table.freeze({ enter = "answer" })
+
+-- A question only you can answer: with a button, or in your own words in its field.
 function cards.question(S: any, body: any, q: any)
 	local topic = TOPICS[q.topic] or TOPICS.business
 	if q.status ~= "open" then
@@ -301,7 +303,31 @@ function cards.question(S: any, body: any, q: any)
 	if q.recommend and not table.find(q.options, q.recommend) then
 		kit.el(card, "best", "div", { class = "bots-q-why", text = "Suggested: " .. q.recommend })
 	end
-	kit.el(card, "hint", "div", { class = "bots-q-hint", text = if #q.options > 0 then "or type your answer below" else "Type your answer below" })
+	-- What is typed stays here until it is sent, also when another bot's chat is opened in between.
+	local id = S.model.sel .. "\n" .. q.id
+	local function answer(ui)
+		local text = S.answers[id] or ""
+		if string.find(text, "%S") then
+			S.answers[id] = nil
+			S.send(ui, "reply", q.id .. "\n" .. text)
+		end
+	end
+	local say = kit.el(card, "say", "div", { class = "bots-q-say" })
+	kit.field(say, "answer", {
+		class = "bots-input", value = S.answers[id] or "", placeholder = if #q.options > 0 then "Or in your own words" else "Your answer",
+		["aria-label"] = "Your answer", keys = ANSWER_KEYS,
+		on = {
+			input = function(_ui, ev)
+				S.answers[id] = ev.value
+			end,
+			shortcut = function(ui, ev)
+				if ev.value == "answer" then
+					answer(ui)
+				end
+			end,
+		},
+	})
+	parts.button(say, "send", "Answer", if #q.options > 0 then "" else "accent", answer, nil, { "⏎" })
 end
 
 return cards

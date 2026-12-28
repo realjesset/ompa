@@ -452,7 +452,7 @@ html:has(.plugin-mount[data-plugin='ompa'] :is(.bots.on, .ompa-prefs)) #needs { 
 		.bots-lbl { min-width: 0; overflow-wrap: anywhere; }
 	}
 	.bots-q-best { flex: none; margin-left: 8px; font-size: 12px; font-weight: 400; opacity: 0.8; }
-	.bots-q-hint { color: var(--t3); font-size: 12px; }
+	.bots-q-say { display: flex; align-items: center; gap: 8px; margin-top: 6px; .bots-input { flex: 1 1 0; min-width: 0; } }
 	.bots-q-answer {
 		display: flex; align-items: flex-start; gap: 6px; font-weight: 500; overflow-wrap: anywhere;
 		> .bots-ico { width: 14px; height: 20px; color: var(--ok-ink); }
