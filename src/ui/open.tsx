@@ -84,6 +84,7 @@ async function put(ctx: ExtensionContext, model: Model, settings: Settings, ask:
 
 const PLACES: [Place, string][] = [["space", "Its own container"], ["computer", "This computer"]];
 const ACCESS: [Access, string][] = [["ask", "Ask before changes"], ["read", "Only read"], ["full", "Change anything"]];
+const YES = [["yes", "Yes"], ["no", "No"]] as const;
 /** One choice of several, with the one of now chosen. */
 const pick = (name: string, legend: string, options: readonly (readonly [string, string])[], now: string): string =>
 	`<fieldset><legend>${legend}</legend>${options.map(([value, label]) => `<label><input type="radio" name="${name}" value="${value}"${value === now ? " checked" : ""}> ${label}</label>`).join("")}</fieldset>`;
@@ -133,19 +134,22 @@ async function settings(ctx: ExtensionContext, model: Model): Promise<void> {
 	const now = await model.run(model.link.ask("settings", {}));
 	if (!now) return;
 	const answers = await form(ctx, `<form>
-${pick("talk", "May bots message each other?", [["yes", "Yes"], ["no", "No"]], now.talk ? "yes" : "no")}
+${pick("talk", "May bots message each other?", YES, now.talk ? "yes" : "no")}
 <p><label>Messages between them in a row before you have to say something <input type="number" name="hops" min="1" max="30" value="${now.hops}"></label></p>
 ${pick("learn", "How do they save skills and tools?", [["auto", "By themselves"], ["ask", "Ask me first"], ["off", "Not at all"]], now.learn)}
 ${pick("browser", "What do bots in a container open public pages in? Never with your sign-ins", [["auto", "The best there is"], ["agent-browser", "agent-browser"], ["ardia", "Ardia"], ["container", "Only a browser in the container"]], now.browser)}
+${process.platform === "darwin" ? pick("login", "Start your bots when you log in, so routines run after a restart?", YES, now.login ? "yes" : "no") : ""}
 <p><label>Steps shown before a run of them folds <input type="number" name="steps" min="1" max="12" value="${now.steps}"></label></p>
 ${pick("bot_place", "Where does a new bot work?", PLACES, now.bot_place)}
 ${pick("bot_access", "What may a new bot do with your files?", ACCESS, now.bot_access)}
 <p><label>A new bot's model; empty is omp's own <input type="text" name="bot_model" value="${escape(now.bot_model)}"></label></p>
 <p><label>How hard a new bot thinks; empty is omp's own <input type="text" name="bot_effort" value="${escape(now.bot_effort)}"></label></p></form>`);
 	if (!answers) return;
-	const { talk, hops, steps, ...rest } = (answers.data ?? {}) as Record<string, string | number | undefined>;
+	const { talk, login, hops, steps, ...rest } = (answers.data ?? {}) as Record<string, string | number | undefined>;
 	const count = (value: string | number | undefined, had: number): number => (value === undefined || value === "" ? had : Number(value));
-	const change = { bot_model: "", bot_effort: "", ...rest, talk: talk === "yes" || (talk !== "no" && now.talk), hops: count(hops, now.hops), steps: count(steps, now.steps) } as Change;
+	// Words of their own under a yes or no change nothing.
+	const yes = (value: string | number | undefined, had: boolean): boolean => value === "yes" || (value !== "no" && had);
+	const change = { bot_model: "", bot_effort: "", ...rest, talk: yes(talk, now.talk), login: yes(login, now.login), hops: count(hops, now.hops), steps: count(steps, now.steps) } as Change;
 	await model.run(model.link.ask("settings", change));
 }
 

@@ -12,6 +12,8 @@ export interface Settings {
 	learn: "auto" | "ask" | "off";
 	/** Where bots in a space of their own open public pages; `auto` is the best there is. */
 	browser: "auto" | "agent-browser" | "ardia" | "container";
+	/** The engine starts when the user logs in, see `login.ts`. */
+	login: boolean;
 	/** What a new bot starts with. An empty model or level is omp's own default. */
 	bot_model: string;
 	bot_effort: string;
@@ -20,7 +22,7 @@ export interface Settings {
 }
 
 export const DEFAULTS: Readonly<Settings> = {
-	steps: 3, talk: true, hops: 10, learn: "auto", browser: "auto",
+	steps: 3, talk: true, hops: 10, learn: "auto", browser: "auto", login: false,
 	bot_model: "", bot_effort: "", bot_access: "ask", bot_place: "space",
 };
 

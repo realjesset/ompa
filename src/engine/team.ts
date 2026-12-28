@@ -8,6 +8,7 @@ import { logger } from "@oh-my-pi/pi-coding-agent";
 import type { ImageContent } from "@oh-my-pi/pi-ai";
 import { guide, MONOGRAM } from "./guide";
 import { Lessons, learnTools } from "./learn";
+import { atLogin } from "./login";
 import { botDir, root } from "./paths";
 import type {
 	Access, Ask, AskAnswer, AskBody, BotSpec, BotView, MailDetails, News, Place, RoomLine, RoomSpec, RoomView, RoutineSpec, TeamView,
@@ -439,7 +440,9 @@ export class Team {
 
 	/** They count at once, also for bots at work. */
 	set(change: Change): Settings {
-		this.#settings = changed(this.#settings, change);
+		const next = changed(this.#settings, change);
+		if (next.login !== this.#settings.login) atLogin(next.login);
+		this.#settings = next;
 		this.#changed();
 		return this.#settings;
 	}
