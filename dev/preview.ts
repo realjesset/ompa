@@ -1,6 +1,7 @@
 /** The screens with sample data and no engine: `omp --no-extensions -e dev/preview.ts`, then `/bots`. */
 import type { ExtensionAPI } from "@oh-my-pi/pi-coding-agent";
 import type { BotView, Op, Ops, RoomLine, TeamView } from "../src/engine/protocol";
+import { plainForm } from "../src/engine/plain";
 import { DEFAULTS } from "../src/engine/settings";
 import { MAIL } from "../src/engine/protocol";
 import { nextRun } from "../src/engine/routines";
@@ -105,6 +106,7 @@ const lines: RoomLine[] = [
 	{ id: "l5", at: ago(86), from: "note", by: "", text: "Everyone has answered" },
 ];
 
+const form = (html: string) => ({ kind: "form" as const, html, plain: plainForm(html) });
 const bot = (id: string, name: string, role: string, more: Partial<BotView>): BotView => ({ kind: "bot", id, name, tag: id, role, access: "ask", place: "space", where: "Kiri container", unread: 0, state: "ready", line: "", at: ago(5), asks: [], runs: "claude-opus-5-5", ...more });
 const team: TeamView = {
 	settings: DEFAULTS,
@@ -117,7 +119,7 @@ const team: TeamView = {
 		bot("irving", "Irving", "Researches, keeps a scrapbook of it all", { state: "working", access: "read", at: ago(1), runs: "gemini-4-neon" }),
 		bot("roger", "Roger", "Announces releases, as mayor", {
 			state: "needs", at: ago(2),
-			asks: [{ id: "a2", bot: "roger", at: ago(2), body: { kind: "form", html: `<form><fieldset><legend>Who reads this release note?</legend><label><input type="radio" name="who" value="users" checked> The citizens of Danville</label><label><input type="radio" name="who" value="devs"> The other scientists</label></fieldset></form>` } }],
+			asks: [{ id: "a2", bot: "roger", at: ago(2), body: form(`<form><fieldset><legend>Who reads this release note?</legend><label><input type="radio" name="who" value="users" checked> The citizens of Danville</label><label><input type="radio" name="who" value="devs"> The other scientists</label></fieldset></form>`) }],
 		}),
 	],
 	rooms: [{ kind: "room", id: "104-days", tag: "104-days", name: "104 Days", topic: "What we ship this summer", members: ["monogram", "carl", "irving", "roger"], unread: 2, line: "Irving: It is: rfc-editor.org", at: ago(86) }],

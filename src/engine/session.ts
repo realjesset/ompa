@@ -27,6 +27,7 @@ import type { ImageContent } from "@oh-my-pi/pi-ai";
 import type { RichTextPart } from "@oh-my-pi/pi-wire";
 import { botHome } from "./paths";
 import { photoRules } from "./photos";
+import { plainForm } from "./plain";
 import { type AskAnswer, type AskBody, type BotSpec, MAIL, type MailDetails } from "./protocol";
 import { eachText, pieces, type Vault } from "./secrets";
 import type { Space } from "./space";
@@ -217,7 +218,7 @@ export class BotSession {
 				// omp takes only an answer its prompt offers; anything else is a no there.
 				return (value ?? "deny") as ExtensionApprovalAnswer;
 			},
-			formDialog: async (html, options) => ((await ask({ kind: "form", html }, { signal: options?.signal })) ?? undefined) as ExtensionFormDialogResult | undefined,
+			formDialog: async (html, options) => ((await ask({ kind: "form", html, plain: plainForm(html) }, { signal: options?.signal })) ?? undefined) as ExtensionFormDialogResult | undefined,
 			select: async (title, options, dialog) => {
 				const labels = options.map(option => (typeof option === "string" ? option : option.label));
 				const value = await ask({ kind: "select", title, options }, { signal: dialog?.signal });

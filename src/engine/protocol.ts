@@ -8,6 +8,7 @@ import type { ImageContent } from "@oh-my-pi/pi-ai";
 import type { Block } from "../ui/blocks";
 import type { Learned } from "./learn";
 import type { Came } from "./offers";
+import type { PlainForm } from "./plain";
 import type { Change, Settings } from "./settings";
 
 /** Raised when an older screen could misread the engine. The engine restarts itself for a newer screen. */
@@ -70,7 +71,8 @@ export interface RoutineSpec {
 /** Something a bot can't go on without: what omp gave its own dialog, whole, so the screen can hand it to that dialog. */
 export type AskBody =
 	| { kind: "approval"; title: string; prompt: ExtensionApprovalPrompt }
-	| { kind: "form"; html: string }
+	/** `plain`: the same for a screen that has no use for the HTML. The answer is `{ data }`, by the questions' names. */
+	| { kind: "form"; html: string; plain: PlainForm }
 	| { kind: "select"; title: string; options: Parameters<ExtensionUIContext["select"]>[1] }
 	| { kind: "confirm"; title: string; message: string }
 	| { kind: "input"; title: string; placeholder?: string; secret?: boolean };

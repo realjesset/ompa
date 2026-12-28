@@ -3,6 +3,7 @@ import { expect, test } from "bun:test";
 import type { SessionEntry } from "@oh-my-pi/pi-coding-agent";
 import { type BotChat, Feed, FEED_PAGE } from "../src/engine/feed";
 import { type FeedNews, MAIL } from "../src/engine/protocol";
+import { plainForm } from "../src/engine/plain";
 import { type Block, blocksOf, type LiveTool } from "../src/ui/blocks";
 
 let made = 0;
@@ -62,6 +63,21 @@ test("pieces add up to the chat, at every step of a turn", () => {
 	show();
 	entries.push(user("Hello again"));
 	show();
+});
+
+test("a form becomes questions one by one, with what stands around each", () => {
+	const { hidden, questions } = plainForm(`<form><input type="hidden" name="id" value="7"><p>Two are left.</p><img src="/a.png" alt="Both logos">
+<fieldset><legend>Which logo?</legend><label><input type="radio" name="logo" value="a" checked> The <b>first</b></label><label><input type="radio" name="logo" value="b"> The second</label></fieldset>
+<p><label>How many? <input type="number" name="count" value="3"></label></p>
+<booldeck yes="Fix"><card name="badge"><p>Badge lags</p><p>After logout</p></card></booldeck></form>`);
+	expect(hidden).toEqual({ id: "7" });
+	expect(questions).toMatchObject([
+		{ name: "logo", question: "Which logo?", options: [{ value: "a", label: "The first", chosen: true }, { value: "b", label: "The second", chosen: false }], multi: false, words: true },
+		{ name: "count", question: "How many?", options: [], words: true, number: true, text: "3" },
+		{ name: "badge", question: "Badge lags", context: "After logout", options: [{ value: true, label: "Fix" }, { value: false, label: "No" }], words: false },
+	]);
+	expect(questions[0]?.context).toContain("Two are left.");
+	expect(questions[0]?.context).toContain("[Picture: Both logos]");
 });
 
 test("a long chat starts at its end, and goes back a page at a time", () => {
