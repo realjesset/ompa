@@ -1,14 +1,15 @@
 /** @jsxImportSource @oh-my-pi/pi-tui */
 /** The bots screen as nodes: a terminal draws them with `look.ts`, a Tern draws them itself. */
 import { For, type JSXNode, type KeyEvent, type PasteEvent, type Reactive, type TextEdit, type UiNode } from "@oh-my-pi/pi-tui";
+import { detectPastedSecrets } from "@oh-my-pi/pi-coding-agent/secrets/detect";
 import { widgetContext, widgetFor } from "@oh-my-pi/pi-tui/term/widgets";
 import { currentTheme } from "@oh-my-pi/pi-tui/theme/runtime";
-import { botHome } from "../engine/paths";
-import { type Block, label, type Picture, segments, type Step, summary, target } from "./blocks";
+import { botHome, spaceDir } from "../engine/paths";
+import { type Block, label, locked, type Picture, segments, type Step, summary, target } from "./blocks";
 import "./look";
 import { clock } from "./look";
 import { type Model, ROUTINES } from "./model";
-import { fromPath, fromSvg, type Shown, shown } from "./pictures";
+import { fate, fromPath, fromSvg, type Shown, shown } from "./pictures";
 
 /** Rows a picture may take, so it and what it is about fit on a screen. */
 const PICTURE_ROWS = 24;
@@ -16,12 +17,14 @@ const PICTURE_ROWS = 24;
 const MOST_STEPS = 3;
 
 /** What omp's own dialogs ask: what `model.ask` holds, or a form of ours. */
-export type Dialog = "ask" | "bot" | "group" | "soul";
+export type Dialog = "ask" | "bot" | "group" | "soul" | "folders" | "secret";
 
 export interface ScreenOptions {
 	model: Model;
 	/** omp's composer shape, as the user set it. */
 	shape: string;
+	/** Whether pasted secrets are kept from the model, as omp is set. */
+	hides: boolean;
 	size: () => { columns: number; rows: number };
 	dialog: (what: Dialog) => void;
 	paste: () => void;
@@ -37,37 +40,61 @@ function Drawn(props: { state: Reactive<Shown | "loading" | "failed">; alt: stri
 	};
 }
 
+/** What the user has to know about a picture they sent. */
+const WARNINGS = {
+	"as it was": "Sent with its hidden data (place, time, camera): it could not be removed",
+	"not at all": "This picture can't be opened, so the model doesn't see it",
+};
+
 function Pictures(props: { pictures: readonly Picture[] }): JSXNode {
-	return props.pictures.map((picture, i) => <Drawn key={`p${i}`} state={shown(Buffer.from(picture.data, "base64")) ?? "failed"} alt={`Picture ${i + 1}`} />);
+	return props.pictures.flatMap((picture, i) => {
+		const how = fate(picture);
+		const warn = (): string | undefined => {
+			const now = how();
+			return now === "clean" ? undefined : WARNINGS[now];
+		};
+		return [
+			<Drawn key={`p${i}`} state={shown(Buffer.from(picture.data, "base64")) ?? "failed"} alt={`Picture ${i + 1}`} />,
+			() => warn() && <text key={`w${i}`} spans={[{ t: `${currentTheme().symbols.symbol("status.warning")} ${warn()}`, s: "warning" }]} wrap="word" />,
+		];
+	});
 }
 
+const plain = (text: string): string => locked(text, currentTheme().symbols.symbol("chip.secret"));
+
 /** A reply: omp's own Markdown, which draws tables, code and Mermaid; pictures between. */
-function Said(props: { text: string; live: boolean; home: string }): JSXNode {
-	return segments(props.text).map((part, i) =>
+function Said(props: { text: string; live: boolean; model: Model }): JSXNode {
+	const { chat } = props.model;
+	const id = props.model.sel.peek();
+	const home = botHome(id);
+	// A container shows the bot's folder at another path than this machine has it.
+	const file = (src: string): string => (chat?.kind === "bot" && chat.place === "space" ? src.replace(home, () => spaceDir(id)) : src);
+	const base = chat?.kind === "bot" && chat.place === "space" ? spaceDir(id) : home;
+	return segments(plain(props.text)).map((part, i) =>
 		part.kind === "md" ? (
 			<md key={`t${i}`} text={part.text} stream={props.live} />
 		) : part.kind === "svg" ? (
 			<Drawn key={`v${i}`} state={() => fromSvg(part.source, currentTheme())()} alt="Figure" />
 		) : (
-			<Drawn key={`i${i}`} state={fromPath(part.path, props.home)} alt={part.alt} />
+			<Drawn key={`i${i}`} state={fromPath(file(part.path), base)} alt={part.alt} />
 		),
 	);
 }
 
 function StepRow(props: { step: Step; expanded: boolean }): JSXNode {
 	const { step, expanded } = props;
-	const tail = expanded && step.text;
+	const tail = expanded && plain(step.text);
 	const diff = typeof step.args.old_string === "string" || /^@@|^[-+] /m.test(step.text);
 	return (
 		<tool
 			key={step.id}
 			name={step.name}
 			title={label(step.name)}
-			target={target(step)}
+			target={plain(target(step))}
 			status={step.state === "stopped" ? "cancelled" : step.state}
 			frame="inline"
 		>
-			{tail && (step.name === "edit" && diff ? <diff text={step.text} /> : <ansi text={step.text.slice(0, 20_000)} />)}
+			{tail && (step.name === "edit" && diff ? <diff text={tail} /> : <ansi text={tail.slice(0, 20_000)} />)}
 			<Pictures pictures={step.pictures} />
 		</tool>
 	);
@@ -106,7 +133,7 @@ function BlockView(props: { block: Block; model: Model }): JSXNode {
 		case "user":
 			return (
 				<card role="omp.user" tone="user">
-					{block.text && <md text={block.text} />}
+					{block.text && <md text={plain(block.text)} />}
 					<Pictures pictures={block.pictures} />
 				</card>
 			);
@@ -114,14 +141,14 @@ function BlockView(props: { block: Block; model: Model }): JSXNode {
 			return (
 				<col>
 					<text spans={[{ t: block.by, s: "accent strong" }, { t: `  ${clock(block.at)}`, s: "dim" }]} />
-					<Said text={block.text} live={block.live} home={botHome(model.sel.peek())} />
+					<Said text={block.text} live={block.live} model={model} />
 				</col>
 			);
 		case "steps":
 			return () => <col><Steps steps={block.steps} open={model.isOpen(block.id)} /></col>;
 		case "sent": {
 			const to = model.team().bots.find(bot => bot.tag === block.to.replace(/^@/, ""))?.name ?? block.to;
-			return line(`${name} messaged ${to}`, block.failed ? "not delivered" : "", "accent", <md text={block.text} />);
+			return line(`${name} messaged ${to}`, block.failed ? "not delivered" : "", "accent", <md text={plain(block.text)} />);
 		}
 		case "mail": {
 			const { mail, steps } = block;
@@ -134,7 +161,7 @@ function BlockView(props: { block: Block; model: Model }): JSXNode {
 			const more = steps.length ? `${steps.length} step${steps.length > 1 ? "s" : ""}` : "";
 			return line(text, [note, more].filter(Boolean).join(", "), mail.failed ? "error" : mail.kind === "resume" ? "muted" : "accent", (
 				<col>
-					{mail.kind !== "resume" && <md text={mail.text} />}
+					{mail.kind !== "resume" && <md text={plain(mail.text)} />}
 					{steps.map(step => <StepRow step={step} expanded={false} />)}
 				</col>
 			));
@@ -247,9 +274,9 @@ export function Screen(options: ScreenOptions): JSXNode {
 				const ask = model.ask;
 				if (ask && empty) return options.dialog("ask"), true;
 				const text = model.draft.peek().text.trim();
-				if (text === "/soul" || text === "/group") {
+				if (text === "/soul" || text === "/group" || text === "/folders") {
 					model.draft.set({ text: "", cursor: 0 });
-					options.dialog(text === "/soul" ? "soul" : "group");
+					options.dialog(text === "/soul" ? "soul" : text === "/group" ? "group" : "folders");
 				} else void model.send();
 				return true;
 			}
@@ -278,13 +305,23 @@ export function Screen(options: ScreenOptions): JSXNode {
 			</row>
 		</col>
 	);
+	const onPaste = (paste: PasteEvent): boolean => {
+		// Controls other than tab and new line would reach the terminal as they are.
+		const text = paste.text.replace(/\r\n?/g, "\n").replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "");
+		if (options.hides && model.chat && detectPastedSecrets(text).length) {
+			model.pasted = text;
+			options.dialog("secret");
+			return true;
+		}
+		return type((widget, cx) => widget.paste?.(field!, paste, cx));
+	};
 	const term = { model };
 	return (
 		<col
 			role="ompa.screen"
 			term={{ model, rows: () => size().rows }}
 			onKey={onKey}
-			onPaste={(paste: PasteEvent) => type((widget, cx) => widget.paste?.(field!, paste, cx))}
+			onPaste={onPaste}
 		>
 			<col key="list" role="ompa.list" term={term} />
 			<col key="chat" role="ompa.chat" term={term} grow={1}>

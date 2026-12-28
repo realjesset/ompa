@@ -5,6 +5,7 @@
 import type { ExtensionAPI, ExtensionContext } from "@oh-my-pi/pi-coding-agent";
 import { logger, VERSION } from "@oh-my-pi/pi-coding-agent";
 import manifest from "../../package.json";
+import { Vault } from "./secrets";
 import { Server } from "./server";
 import { Team } from "./team";
 
@@ -37,7 +38,7 @@ async function start(pi: ExtensionAPI, ctx: ExtensionContext): Promise<void> {
 	const server = new Server(`${manifest.version}+${VERSION}`, () => void setTimeout(end, 20));
 	// Before the team loads: a second engine must not touch the first one's files.
 	if (!(await server.listen())) process.exit(0);
-	server.team = new Team({ settings: pi.pi.settings, modelRegistry: ctx.modelRegistry }, server.news, server.watched);
+	server.team = new Team({ settings: pi.pi.settings, modelRegistry: ctx.modelRegistry, vault: new Vault(pi.pi.settings) }, server.news, server.watched);
 	let quiet = 0;
 	setInterval(() => {
 		if (server.clients || !server.team.idle) quiet = Date.now();

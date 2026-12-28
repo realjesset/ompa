@@ -4,7 +4,7 @@ import * as net from "node:net";
 import * as path from "node:path";
 import { type FileLockHandle, tryAcquireFileLock } from "@oh-my-pi/pi-utils";
 import { root, socketPath } from "./paths";
-import { cleanImage } from "./photos";
+import { cleanOrAsIs } from "./photos";
 import { type News, type Op, type Ops, PROTOCOL, type Reply, type Request } from "./protocol";
 import { shown } from "./session";
 import { page } from "./store";
@@ -125,8 +125,8 @@ export class Server {
 
 	readonly #ops: { [K in Op]: (params: Ops[K][0], client: Client) => Ops[K][1] | Promise<Ops[K][1]> | void | Promise<void> } = {
 		hello: () => ({ protocol: PROTOCOL, build: this.build, pid: process.pid, team: this.team.view() }),
-		// Cleaned before the chat keeps them; when that fails, the screen says so and the draft stays.
-		send: async ({ to, text, images }) => this.team.send(to, text, images && (await Promise.all(images.map(cleanImage)))),
+		// Cleaned before the chat keeps them. One that can't be cleaned goes as it is, and the chat says so.
+		send: async ({ to, text, images }) => this.team.send(to, text, images && (await Promise.all(images.map(cleanOrAsIs)))),
 		stop: ({ to }) => this.team.stop(to),
 		answer: ({ ask, value }) => this.team.answer(ask, value),
 		watch: ({ to }, client) => {
@@ -134,7 +134,10 @@ export class Server {
 			client.watching = to;
 			if (to) this.team.seen(to);
 		},
-		history: async ({ to, before, limit = PAGE }) => page((await this.team.history(to).manager()).getBranch().filter(shown), before, limit),
+		history: async ({ to, before, limit = PAGE }) => {
+			const bot = this.team.history(to);
+			return bot.shown(page((await bot.manager()).getBranch().filter(shown), before, limit));
+		},
 		lines: ({ to, before, limit = PAGE }) => page(this.team.lines(to), before, limit),
 		createBots: ({ bots }) => this.team.createBots(bots),
 		createRoom: ({ name, topic = "", members }) => this.team.createRoom(name, topic, members),
@@ -143,6 +146,9 @@ export class Server {
 		fresh: ({ bot }) => this.team.fresh(bot),
 		soul: ({ bot, text }) => this.team.soul(bot, text),
 		routine: ({ id, ...change }) => this.team.routine(id, change),
+		folders: ({ bot, keep }) => this.team.keepFolders(bot, keep),
+		secrets: () => this.team.host.vault.names(),
+		secret: async ({ value, keep }) => (keep ? this.team.host.vault.keep(value, keep.name) : ((await this.team.host.vault.known(value)) ?? null)),
 		hops: ({ most }) => this.team.setHops(most),
 		quit: () => this.quit(),
 	};

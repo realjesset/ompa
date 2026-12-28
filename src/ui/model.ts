@@ -30,6 +30,8 @@ const COMMANDS: Choice[] = [
 	{ id: "/model", label: "/model", note: "Which model it runs on" },
 	{ id: "/effort", label: "/effort", note: "How hard it thinks" },
 	{ id: "/access", label: "/access", note: "What it may do without asking: ask, read, full" },
+	{ id: "/where", label: "/where", note: "Where it works: space, computer" },
+	{ id: "/folders", label: "/folders", note: "Your folders that are open to it" },
 	{ id: "/soul", label: "/soul", note: "Edit its character" },
 	{ id: "/group", label: "/group", note: "Open a group" },
 	{ id: "/remove", label: "/remove", note: "Take it off the team" },
@@ -37,7 +39,7 @@ const COMMANDS: Choice[] = [
 
 export class Model {
 	readonly team = signal<TeamView>({ bots: [], rooms: [], routines: [], hops: 10 });
-	readonly sel = signal<string>("foreman");
+	readonly sel = signal<string>("monogram");
 	readonly blocks = signal<readonly Block[]>([]);
 	readonly more = signal(false);
 	readonly draft = signal<{ text: string; cursor: number }>({ text: "", cursor: 0 });
@@ -50,6 +52,10 @@ export class Model {
 	readonly notice = signal<string | undefined>(undefined);
 	readonly choice = signal(0);
 	readonly routine = signal(0);
+	/** The names of the user's saved secrets, to complete `@s:`. */
+	readonly secrets = signal<readonly string[]>([]);
+	/** Pasted text with something secret in it, until the user has said what to do with that. */
+	pasted: string | undefined;
 	/** First visible row as a block and an offset in it; undefined follows the end. */
 	readonly anchor = signal<{ id: string; row: number } | undefined>(undefined);
 	/** Where the last paint put things. */
@@ -256,6 +262,8 @@ export class Model {
 	choices(): Choice[] {
 		const { text, cursor } = this.draft();
 		const before = text.slice(0, cursor);
+		const secret = /(?:^|[\s"'`(<=])@s:([\w.-]*)$/.exec(before)?.[1];
+		if (secret !== undefined) return this.secrets().filter(id => id.startsWith(secret) && id !== secret).map(id => ({ id: `@s:${id}`, label: id, note: "Saved secret; the model never sees it" }));
 		if (/^\/\w*$/.test(before)) return COMMANDS.filter(command => command.id.startsWith(before) && command.id !== before);
 		const typed = /(?:^|[\s("'[,])@([\p{L}\p{N}_-]*)$/u.exec(before)?.[1];
 		if (typed === undefined) return [];
@@ -268,11 +276,17 @@ export class Model {
 
 	take(choice: Choice): void {
 		const { text, cursor } = this.draft.peek();
-		const before = text.slice(0, cursor).replace(/[/@][\p{L}\p{N}_-]*$/u, `${choice.id} `);
+		const before = text.slice(0, cursor).replace(/(?:@s:[\w.-]*|[/@][\p{L}\p{N}_-]*)$/u, `${choice.id} `);
 		batch(() => {
 			this.draft.set({ text: before + text.slice(cursor).replace(/^ /, ""), cursor: before.length });
 			this.choice.set(0);
 		});
+	}
+
+	/** Puts `text` in at the caret. */
+	insert(text: string): void {
+		const { text: had, cursor } = this.draft.peek();
+		this.draft.set({ text: had.slice(0, cursor) + text + had.slice(cursor), cursor: cursor + text.length });
 	}
 
 	async run<T>(what: Promise<T>): Promise<T | undefined> {
@@ -297,7 +311,7 @@ export class Model {
 		});
 		const [command = "", ...rest] = text.split(/\s+/);
 		const value = rest.join(" ");
-		if (chat.kind === "bot" && ["/new", "/stop", "/model", "/effort", "/access", "/remove"].includes(command)) {
+		if (chat.kind === "bot" && ["/new", "/stop", "/model", "/effort", "/access", "/where", "/remove"].includes(command)) {
 			await this.run(this.#command(chat, command, value));
 			return;
 		}
@@ -319,6 +333,9 @@ export class Model {
 		else if (command === "/access") {
 			if (value !== "ask" && value !== "read" && value !== "full") throw new Error("Write /access ask, /access read or /access full");
 			await this.link.ask("edit", { bot: bot.id, access: value });
+		} else if (command === "/where") {
+			if (value !== "space" && value !== "computer") throw new Error("Write /where space or /where computer");
+			await this.link.ask("edit", { bot: bot.id, place: value });
 		} else if (tagOf(value) !== bot.tag) throw new Error(`Write /remove ${bot.tag} to take ${bot.name} off the team`);
 		else await this.link.ask("remove", { id: bot.id });
 		return null;

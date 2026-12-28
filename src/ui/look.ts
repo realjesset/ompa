@@ -8,7 +8,7 @@ import { defineRoleWidget } from "@oh-my-pi/pi-tui/term/widgets";
 import { padTo, truncate, visibleWidth, wrap } from "@oh-my-pi/pi-tui/text/width";
 import type { Theme } from "@oh-my-pi/pi-tui/theme/contract";
 import { whenText } from "../engine/routines";
-import type { Block } from "./blocks";
+import { type Block, locked } from "./blocks";
 import { type Chat, type Model, ROUTINES } from "./model";
 
 /** From here on the list stands beside the chat. */
@@ -74,7 +74,7 @@ function paintList(node: UiNode, cx: PaintContext): Painted {
 					? theme.fg("accent", "working…")
 					: chat.kind === "room" && chat.writing
 						? theme.fg("accent", `${model.team().bots.find(bot => bot.id === chat.writing)?.name ?? "A bot"} is writing…`)
-						: dim(theme, chat.line || (chat.kind === "bot" ? chat.role : chat.topic));
+						: dim(theme, locked(chat.line, theme.symbols.symbol("chip.secret")) || (chat.kind === "bot" ? chat.role : chat.topic));
 		entry(chat.id, mark(cx, chat), chat.name, line, right);
 	};
 	const { bots, rooms } = model.team();
@@ -187,7 +187,7 @@ function paintRoutines(node: UiNode, cx: PaintContext): Painted {
 		const head = ends(`${on ? theme.fg("accent", ">") : " "} ${on ? bold(routine.name) : routine.name}  ${dim(theme, who)}`, `${state} `, width);
 		rows.push(on ? theme.bg("selectedBg", head) : head);
 		rows.push(`  ${dim(theme, whenText(routine.when))}${routine.on ? dim(theme, `, next ${clock(routine.next) === clock(Date.now()) ? "now" : new Date(routine.next).toLocaleString("en", { weekday: "short", hour: "2-digit", minute: "2-digit", hour12: false })}`) : ""}`);
-		const text = wrap(routine.task, width - 4);
+		const text = wrap(locked(routine.task, theme.symbols.symbol("chip.secret")), width - 4);
 		for (const line of on ? text : text.slice(0, 1)) rows.push(`  ${on ? line : dim(theme, line)}`);
 		rows.push("");
 	});
@@ -271,7 +271,9 @@ function paintHead(node: UiNode, cx: PaintContext): Painted {
 	const chat = model.chat;
 	if (!chat) return { rows: ["", ends(bold(model.sel() === ROUTINES ? "Routines" : "ompa"), "", width)] };
 	const about = chat.kind === "bot" ? chat.role : chat.members.map(id => model.team().bots.find(bot => bot.id === id)?.name).filter(Boolean).join(", ");
-	const facts = chat.kind === "bot" ? [chat.runs, chat.access === "read" ? "read only" : chat.access === "full" ? "full access" : "asks first"].filter(Boolean).join(theme.symbols.symbol("sep.dot")) : chat.topic;
+	// In a space of its own a bot asks only for what crosses its border, so there is nothing to say about that.
+	const may = chat.kind !== "bot" ? "" : chat.access === "read" ? "read only" : chat.place === "space" ? "" : chat.access === "full" ? "full access" : "asks first";
+	const facts = chat.kind === "bot" ? [chat.runs, chat.where, may].filter(Boolean).join(theme.symbols.symbol("sep.dot")) : chat.topic;
 	return { rows: ["", ends(`${mark(cx, chat)} ${bold(chat.name)}  ${dim(theme, about)}`, width > 70 ? dim(theme, facts) : "", width)] };
 }
 
@@ -295,7 +297,7 @@ function paintAsk(node: UiNode, cx: PaintContext): Painted {
 	const title = body.kind === "form" ? (asked.length === 1 ? (asked[0] ?? "") : `${asked.length || "Some"} questions for you`) : body.title;
 	const lines =
 		body.kind === "approval"
-			? body.prompt.full.split("\n").slice(1).flatMap(line => wrap(line.replaceAll("\t", "  "), inner))
+			? locked(body.prompt.full, theme.symbols.symbol("chip.secret")).split("\n").slice(1).flatMap(line => wrap(line.replaceAll("\t", "  "), inner))
 			: body.kind === "confirm"
 				? wrap(body.message, inner)
 				: body.kind === "select"

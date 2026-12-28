@@ -4,7 +4,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { inflateSync } from "node:zlib";
-import { cleanBytes } from "../src/engine/photos";
+import { cleanBytes, cleanOrAsIs, fateOf } from "../src/engine/photos";
 import { jpeg, marksIn, png, webp } from "./photo";
 
 const size = async (bytes: Uint8Array) => {
@@ -66,6 +66,16 @@ test("a picture with nothing hidden is not touched", async () => {
 test("what is no picture is refused", async () => {
 	expect(cleanBytes(Buffer.from("not a picture at all"))).rejects.toThrow();
 	expect(cleanBytes((await jpeg()).subarray(0, 200))).rejects.toThrow();
+});
+
+test("a picture that can't be cleaned goes on as it is, and the chat can tell", async () => {
+	const photo = await png();
+	expect(await fateOf({ data: photo.toBase64(), mimeType: "image/png" })).toBe("clean");
+	photo.fill(0x55, photo.indexOf("IDAT") + 4, photo.indexOf("IDAT") + 40);
+	const image = { type: "image" as const, data: photo.toBase64(), mimeType: "image/png" };
+	expect(await cleanOrAsIs(image)).toBe(image);
+	expect(await fateOf(image)).toBe("not at all");
+	expect(cleanOrAsIs({ ...image, data: Buffer.from("no picture").toBase64() })).rejects.toThrow();
 });
 
 /** What is in the corners: top left, top right, bottom left, bottom right. */

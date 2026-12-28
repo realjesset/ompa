@@ -58,7 +58,7 @@ test("outlives its terminal, is shared, and ends by itself", async () => {
 	fs.writeFileSync(path.join(dir, "config.yml"), "setupVersion: 3\nmodelRoles:\n  default: fake/echo\n");
 	fs.writeFileSync(path.join(dir, "models.yml"), `providers:\n  fake:\n    baseUrl: http://127.0.0.1:${model.port}/v1\n    apiKey: none\n    api: openai-completions\n    models:\n      - id: echo\n        name: Echo\n        contextWindow: 128000\n        maxTokens: 4096\n`);
 	// Six seconds of work, begun in a terminal that is killed at once.
-	const first = await terminal(`await client.ask("send", { to: "foreman", text: "slow 400 ${"on ".repeat(14)}finished" }); ${hello}`);
+	const first = await terminal(`await client.ask("send", { to: "monogram", text: "slow 400 ${"on ".repeat(14)}finished" }); ${hello}`);
 	expect(first).toMatch(/^\d+$/);
 	const pid = Number(first);
 	expect(alive(pid)).toBe(true);
@@ -74,7 +74,7 @@ test("outlives its terminal, is shared, and ends by itself", async () => {
 	for (let i = 0; i < 1000 && alive(pid); i++) await Bun.sleep(50);
 	expect(alive(pid)).toBe(false);
 	// The next terminal starts it again, with the chat.
-	const again = await terminal(`return JSON.stringify([(await client.ask("hello", { protocol: 1, build: "t" })).pid, (await client.ask("history", { to: "foreman" })).items.length])`);
+	const again = await terminal(`return JSON.stringify([(await client.ask("hello", { protocol: 1, build: "t" })).pid, (await client.ask("history", { to: "monogram" })).items.length])`);
 	const [next, entries] = JSON.parse(again) as [number, number];
 	expect(next).not.toBe(pid);
 	expect(entries).toBe(2);

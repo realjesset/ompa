@@ -1,0 +1,28 @@
+; What a bot may do on a Mac without a container app: run programs, use the internet, and write in its own folder.
+; Not reachable: the user's files, other programs' sockets, apps, the clipboard, the keychain, launchd.
+; space.ts adds the folders the user opened to it.
+(version 1)
+(deny default)
+(allow process-exec process-fork)
+(allow signal (target same-sandbox))
+(allow process-info* (target same-sandbox))
+(allow sysctl-read)
+(allow file-read-metadata)
+(allow file-read*
+	(literal "/")
+	(subpath "/usr") (subpath "/bin") (subpath "/sbin") (subpath "/opt/homebrew") (subpath "/System") (subpath "/Library/Apple")
+	(subpath "/Library/Developer") (subpath "/Library/Frameworks") (subpath "/Applications/Xcode.app")
+	(subpath "/private/etc") (subpath "/private/var/db/timezone") (subpath "/private/var/select") (subpath "/dev"))
+(allow file-read* file-write* (subpath (param "HOME")))
+(allow file-write* (literal "/dev/null") (literal "/dev/zero") (literal "/dev/tty") (subpath "/dev/fd"))
+(allow file-ioctl (literal "/dev/tty"))
+(allow pseudo-tty)
+(allow ipc-posix-sem)
+(allow mach-lookup
+	(global-name "com.apple.system.opendirectoryd.libinfo")
+	(global-name "com.apple.SystemConfiguration.configd")
+	(global-name "com.apple.SystemConfiguration.DNSConfiguration")
+	(global-name "com.apple.trustd.agent"))
+(allow network-outbound (remote ip))
+(allow network-outbound (literal "/private/var/run/mDNSResponder"))
+(allow network-bind network-inbound (local ip "localhost:*"))

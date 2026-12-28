@@ -7,7 +7,9 @@ import { presentApproval } from "@oh-my-pi/pi-coding-agent/tools/approval";
 import { readImageFromClipboard } from "@oh-my-pi/pi-coding-agent/utils/clipboard";
 import type { KeyEvent } from "@oh-my-pi/pi-tui";
 import { decodeInput } from "@oh-my-pi/pi-tui/driver/input/decoder";
-import type { Access, Ask, AskAnswer } from "../engine/protocol";
+import { detectPastedSecrets, secretEnds } from "@oh-my-pi/pi-coding-agent/secrets/detect";
+import { cfgSecretsEnabled, isSecretsPasteEnabled } from "@oh-my-pi/pi-coding-agent/secrets/settings";
+import type { Access, Ask, AskAnswer, Place } from "../engine/protocol";
 import type { Model } from "./model";
 import { type Dialog, Screen } from "./screen";
 
@@ -82,18 +84,23 @@ async function put(ctx: ExtensionContext, model: Model, settings: Settings, ask:
 
 async function newBot(ctx: ExtensionContext, model: Model): Promise<void> {
 	const answers = await form(ctx, `<form>
-<p><label>Name <input type="text" name="name" required placeholder="Scout"></label></p>
+<p><label>Name <input type="text" name="name" required placeholder="Norm"></label></p>
 <p><label>What it does <input type="text" name="role" required placeholder="Researches and reads the docs"></label></p>
 <p><label>How it talks and works, if you care <textarea name="voice"></textarea></label></p>
-<fieldset><legend>What may it do without asking?</legend>
-<label><input type="radio" name="access" value="ask" checked> Asks before it changes anything</label>
-<label><input type="radio" name="access" value="read"> Only reads</label>
-<label><input type="radio" name="access" value="full"> Everything</label>
+<fieldset><legend>Where does it work? In its own container it sees only the folders you open to it</legend>
+<label><input type="radio" name="place" value="space" checked> Its own container</label>
+<label><input type="radio" name="place" value="computer"> This computer</label>
+</fieldset>
+<fieldset><legend>What may it do with your files?</legend>
+<label><input type="radio" name="access" value="ask" checked> Ask before changes</label>
+<label><input type="radio" name="access" value="read"> Only read</label>
+<label><input type="radio" name="access" value="full"> Change anything</label>
 </fieldset></form>`);
-	const { name, role, voice, access } = (answers?.data ?? {}) as Record<string, string | undefined>;
+	const { name, role, voice, access, place } = (answers?.data ?? {}) as Record<string, string | undefined>;
 	if (!name?.trim()) return;
 	const allowed: Access = access === "read" || access === "full" ? access : "ask";
-	const made = await model.run(model.link.ask("createBots", { bots: [{ name: name.trim(), role: role?.trim() ?? "", ...(voice?.trim() ? { voice } : {}), access: allowed }] }));
+	const works: Place = place === "computer" ? place : "space";
+	const made = await model.run(model.link.ask("createBots", { bots: [{ name: name.trim(), role: role?.trim() ?? "", ...(voice?.trim() ? { voice } : {}), access: allowed, place: works }] }));
 	if (made?.[0]) await model.arrived(made[0]);
 }
 
@@ -107,6 +114,66 @@ async function newGroup(ctx: ExtensionContext, model: Model): Promise<void> {
 	if (!name?.trim()) return;
 	const made = await model.run(model.link.ask("createRoom", { name: name.trim(), topic: topic?.trim() ?? "", members: [members ?? []].flat() }));
 	if (made) await model.arrived(made);
+}
+
+async function folders(ctx: ExtensionContext, model: Model): Promise<void> {
+	const chat = model.chat;
+	if (chat?.kind !== "bot") return;
+	const open = chat.folders ?? [];
+	if (!open.length) return model.notice.set(chat.place === "space" ? `${chat.name} sees none of your folders. It asks when it needs one` : `${chat.name} works on this computer, so all your folders are open to it`);
+	const answers = await form(ctx, `<form><fieldset><legend>Which of your folders stay open to ${escape(chat.name)}?</legend>${open
+		.map(({ path, write }) => `<label><input type="checkbox" name="keep" value="${escape(path)}" checked> ${escape(path)} (${write ? "may change it" : "read only"})</label>`)
+		.join("")}</fieldset></form>`);
+	if (!answers) return;
+	const { keep } = (answers.data ?? {}) as { keep?: string | string[] };
+	await model.run(model.link.ask("folders", { bot: chat.id, keep: [keep ?? []].flat() }));
+}
+
+const HIDE = "Hide it from the model";
+const SAVE = "Hide it, and save it under a name";
+const PLAIN = "Not a secret, paste it as text";
+
+/** What omp asks when a secret is pasted into its own composer. The value goes to the engine, never into a chat. */
+async function secret(ctx: ExtensionContext, model: Model): Promise<void> {
+	const text = model.pasted ?? "";
+	model.pasted = undefined;
+	const decided = new Map<string, string>();
+	let out = "";
+	let end = 0;
+	for (const { start, end: stop, value, label } of detectPastedSecrets(text)) {
+		let put = decided.get(value);
+		if (put === undefined) {
+			const known = await model.run(model.link.ask("secret", { value }));
+			// Not a word of it is pasted when the engine can't be asked.
+			if (known === undefined) return;
+			put = known ? `@s:${known}` : undefined;
+			for (let wrong = ""; put === undefined; ) {
+				const { head, tail } = secretEnds(value);
+				const about = `Secret detected: ${head}…${tail} (${label}, ${value.length} characters)`;
+				const how = await ctx.ui.select(wrong ? `${wrong}\n${about}` : about, [HIDE, SAVE, PLAIN]);
+				if (how === undefined) return model.notice.set("Nothing was pasted");
+				if (how === PLAIN) put = value;
+				else {
+					const name = how === SAVE ? (await ctx.ui.input("Its name, to use it again as @s:name", "danville-github"))?.trim() : undefined;
+					if (how === SAVE && !name) continue;
+					try {
+						put = `@s:${await model.link.ask("secret", { value, keep: name ? { name } : {} })}`;
+					} catch (error) {
+						wrong = error instanceof Error ? error.message : String(error);
+					}
+				}
+			}
+			decided.set(value, put);
+		}
+		out += text.slice(end, start) + put;
+		end = stop;
+	}
+	model.insert(out + text.slice(end));
+	await learn(model);
+}
+
+async function learn(model: Model): Promise<void> {
+	model.secrets.set((await model.run(model.link.ask("secrets", {}))) ?? []);
 }
 
 async function soul(ctx: ExtensionContext, model: Model): Promise<void> {
@@ -130,16 +197,18 @@ async function attach(model: Model): Promise<void> {
  */
 export async function showScreen(ctx: ExtensionContext, model: Model, settings: Settings): Promise<void> {
 	const shape = lookup("composer.shape")?.get(settings) as string | undefined;
+	const hides = isSecretsPasteEnabled(cfgSecretsEnabled.get(settings));
+	if (hides) void learn(model);
 	for (;;) {
 		const what = await ctx.ui.custom<Dialog | undefined>(
 			(ui, _theme, _keys, done) => (
-				<Screen model={model} shape={shape ?? "box"} size={() => ui.size()} dialog={done} paste={() => void attach(model)} close={() => done(undefined)} />
+				<Screen model={model} shape={shape ?? "box"} hides={hides} size={() => ui.size()} dialog={done} paste={() => void attach(model)} close={() => done(undefined)} />
 			),
 			{ overlay: true, fullscreen: true, mouse: "click" },
 		);
 		if (!what) return;
 		if (what !== "ask") {
-			await (what === "bot" ? newBot : what === "group" ? newGroup : soul)(ctx, model);
+			await { bot: newBot, group: newGroup, soul, folders, secret }[what](ctx, model);
 			continue;
 		}
 		const ask = model.ask;

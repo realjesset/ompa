@@ -11,7 +11,7 @@ export function reserved(tag: string): boolean {
 	return EVERYONE.has(tag) || USER.has(tag);
 }
 
-/** The tags of `text` that `known` knows, each once. "@patch-" is @patch and a dash. */
+/** The tags of `text` that `known` knows, each once. "@carl-" is @carl and a dash. */
 export function tagsIn(text: string, known: (tag: string) => boolean): string[] {
 	const found = new Set<string>();
 	for (const match of text.matchAll(TAG)) {

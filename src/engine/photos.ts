@@ -13,7 +13,8 @@ const PNG_START = 8;
 /** The chunks that make up the pixels. Everything not named here counts as hidden data. */
 const PNG_PARTS: Record<string, true> = { IHDR: true, PLTE: true, tRNS: true, IDAT: true, IEND: true };
 const WEBP_PARTS: Record<string, true> = { "VP8 ": true, VP8L: true, VP8X: true, ALPH: true };
-const LEFT_OUT = "[A picture was left out: the hidden data in it could not be removed]";
+const LEFT_OUT = "[A picture was left out: it could not be opened]";
+const AS_IT_WAS = "[This picture was sent with its hidden data, such as the place and time: it could not be removed]";
 
 const viewOf = (bytes: Uint8Array) => new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
 const nameAt = (bytes: Uint8Array, at: number) => String.fromCharCode(...bytes.subarray(at, at + 4));
@@ -22,6 +23,31 @@ const nameAt = (bytes: Uint8Array, at: number) => String.fromCharCode(...bytes.s
 interface Parts {
 	keep: Uint8Array[];
 	clean: boolean;
+}
+
+/** Pixel size and type from a picture's first bytes; undefined for what neither models nor terminals take. */
+export function sniff(bytes: Uint8Array): { w: number; h: number; mime: string } | undefined {
+	const view = viewOf(bytes);
+	if (bytes.length > 24 && view.getUint32(0) === 0x89504e47) return { w: view.getUint32(16), h: view.getUint32(20), mime: "image/png" };
+	if (bytes.length > 10 && view.getUint32(0) === 0x47494638) return { w: view.getUint16(6, true), h: view.getUint16(8, true), mime: "image/gif" };
+	if (bytes.length > 30 && view.getUint32(0) === 0x52494646 && view.getUint32(8) === 0x57454250) {
+		const kind = nameAt(bytes, 12);
+		if (kind === "VP8X") return { w: 1 + (view.getUint32(24, true) & 0xffffff), h: 1 + (view.getUint32(26, true) >>> 8), mime: "image/webp" };
+		if (kind === "VP8 ") return { w: view.getUint16(26, true) & 0x3fff, h: view.getUint16(28, true) & 0x3fff, mime: "image/webp" };
+		if (kind === "VP8L") {
+			const bits = view.getUint32(21, true);
+			return { w: 1 + (bits & 0x3fff), h: 1 + ((bits >>> 14) & 0x3fff), mime: "image/webp" };
+		}
+	}
+	if (bytes.length > 4 && view.getUint16(0) === 0xffd8) {
+		for (let at = 2; at + 9 < bytes.length; ) {
+			if (bytes[at] !== 0xff) return undefined;
+			const marker = bytes[at + 1] ?? 0;
+			if (marker >= 0xc0 && marker <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(marker)) return { h: view.getUint16(at + 5), w: view.getUint16(at + 7), mime: "image/jpeg" };
+			at += 2 + view.getUint16(at + 2);
+		}
+	}
+	return undefined;
 }
 
 function pngParts(bytes: Uint8Array): Parts | undefined {
@@ -162,11 +188,29 @@ export async function cleanImage(image: ImageContent): Promise<ImageContent> {
 	return clean === bytes ? image : { ...image, data: Buffer.from(clean).toBase64(), mimeType: clean[0] === 0xff ? "image/jpeg" : "image/png" };
 }
 
+/** What the user sends: cleaned, else as it is. Only what no model could open is refused, and the draft stays. */
+export async function cleanOrAsIs(image: ImageContent): Promise<ImageContent> {
+	try {
+		return await cleanImage(image);
+	} catch (error) {
+		if (sniff(Buffer.from(image.data, "base64"))) return image;
+		throw error;
+	}
+}
+
 /** Every request carries the whole chat, so a picture that needed cleaning would need it each time. */
 const MOST_KEPT = 32;
 const kept = new Map<string, Promise<ImageContent | undefined>>();
 
-/** Never throws: omp would go on with the picture as it was. */
+/** How a picture in a chat reached the model. omp takes one out that can't be opened: a provider would refuse the whole chat over it. */
+export type Fate = "clean" | "as it was" | "not at all";
+export async function fateOf({ data, mimeType }: { data: string; mimeType: string }): Promise<Fate> {
+	if (await cleanOnce({ type: "image", data, mimeType })) return "clean";
+	const opens = await new Bun.Image(Buffer.from(data, "base64")).resize(8, 8).png().bytes().catch(() => undefined);
+	return opens ? "as it was" : "not at all";
+}
+
+/** `undefined` when it can't be cleaned. */
 function cleanOnce(image: ImageContent): Promise<ImageContent | undefined> {
 	const key = `${image.data.length}:${Bun.hash(image.data)}`;
 	const known = kept.get(key);
@@ -183,6 +227,11 @@ function cleanOnce(image: ImageContent): Promise<ImageContent | undefined> {
 	return made;
 }
 
+/** What goes to the model for `image`: clean, else as it was; undefined for what no model could open. */
+async function forModel(image: ImageContent): Promise<ImageContent | undefined> {
+	return (await cleanOnce(image)) ?? (sniff(Buffer.from(image.data, "base64")) && image);
+}
+
 /** `content` with its pictures cleaned; undefined when there was nothing to do. */
 async function cleanContent<T extends { type: string }>(content: readonly T[]): Promise<(T | TextContent)[] | undefined> {
 	let changed = false;
@@ -190,7 +239,7 @@ async function cleanContent<T extends { type: string }>(content: readonly T[]): 
 		content.map(async part => {
 			if (part.type !== "image") return part;
 			const image = part as unknown as ImageContent;
-			const clean = await cleanOnce(image);
+			const clean = await forModel(image);
 			if (clean === image) return part;
 			changed = true;
 			return clean ? (clean as unknown as T) : { type: "text" as const, text: LEFT_OUT };
@@ -204,6 +253,7 @@ const PHOTO_NAME = /\.(jpe?g|png|webp|gif|bmp|tiff?|hei[cf]|avif)$/i;
 /** For each bot and, as omp hands its extensions on, for the helpers a bot starts. */
 export function photoRules(pi: ExtensionAPI): void {
 	const copies = new Map<string, string>();
+	const asTheyWere = new Set<string>();
 
 	// `read photo.jpg?q=…` sends the file to a vision model from inside the tool, so it gets a clean copy to read.
 	pi.on("tool_call", async (event, ctx) => {
@@ -212,16 +262,12 @@ export function photoRules(pi: ExtensionAPI): void {
 		const [, name, question] = (typeof target === "string" && /^(.*?)(\?q=.*)$/s.exec(target)) || [];
 		if (!name || !question || /^https?:/i.test(name)) return;
 		const file = path.resolve(ctx.cwd, name.replace(/^~(?=\/)/, os.homedir()));
-		let clean: Uint8Array;
-		try {
-			const bytes = await fs.promises.readFile(file);
-			clean = await cleanBytes(bytes);
-			if (clean === bytes) return;
-		} catch {
-			// Not a picture: omp's `?q=` also takes JSON, PDF pages and SVG.
-			if (!PHOTO_NAME.test(name)) return;
-			return { block: true, reason: "The hidden data in this picture could not be removed, so it was not sent. Read one picture at a time, by its path, without ?q=." };
-		}
+		const bytes = await fs.promises.readFile(file).catch(() => undefined);
+		if (!bytes) return;
+		const clean = await cleanBytes(bytes).catch(() => undefined);
+		// omp's `?q=` also takes JSON, PDF pages and SVG, which are no pictures with hidden data.
+		if (!clean && PHOTO_NAME.test(name)) asTheyWere.add(event.toolCallId);
+		if (!clean || clean === bytes) return;
 		const dir = await ownFolder();
 		copies.set(event.toolCallId, dir);
 		const copy = path.join(dir, `picture${clean[0] === 0xff ? ".jpg" : ".png"}`);
@@ -236,7 +282,8 @@ export function photoRules(pi: ExtensionAPI): void {
 			await fs.promises.rm(dir, { recursive: true, force: true });
 		}
 		const content = await cleanContent(event.content);
-		return content && { content };
+		if (!asTheyWere.delete(event.toolCallId) || event.isError) return content && { content };
+		return { content: [...(content ?? event.content), { type: "text" as const, text: AS_IT_WAS }] };
 	});
 
 	// What came in by neither road: files named with @ in a message, and chats from before.
@@ -247,7 +294,7 @@ export function photoRules(pi: ExtensionAPI): void {
 				if (message.role === "fileMention") {
 					const files = await Promise.all(
 						message.files.map(async file => {
-							const image = file.image && (await cleanOnce(file.image));
+							const image = file.image && (await forModel(file.image));
 							if (image === file.image) return file;
 							changed = true;
 							return image ? { ...file, image } : { ...file, image: undefined, content: LEFT_OUT };

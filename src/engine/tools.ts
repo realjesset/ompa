@@ -3,16 +3,17 @@ import type { ExtensionAPI } from "@oh-my-pi/pi-coding-agent";
 import { whenText } from "./routines";
 import type { Team } from "./team";
 
-const say = (text: string) => ({ content: [{ type: "text" as const, text }], details: {} });
+export const say = (text: string) => ({ content: [{ type: "text" as const, text }], details: {} });
 /** Asks the user whatever the bot's permission is, and shows them all of what they allow in plain lines. */
-const asks = <T>(about: (args: T) => string) => ({
+export const asks = <T>(about: (args: T) => string) => ({
 	approval: () => ({ tier: "exec" as const, policy: "prompt" as const }),
 	formatApprovalDetails: (args: unknown) => about(args as T),
 });
 /** On one line, so that a text can't pass for another entry of the list. */
-const flat = (text: string) => text.replace(/\s+/g, " ").trim();
+export const flat = (text: string) => text.replace(/\s+/g, " ").trim();
 
-export function teamTools(pi: ExtensionAPI, team: Team, self: string): void {
+/** `seal` takes the user's secrets out of what leaves this chat: omp puts them into a tool's arguments. */
+export function teamTools(pi: ExtensionAPI, team: Team, self: string, seal: <T>(value: T) => T): void {
 	const { z } = pi.zod;
 	pi.registerTool({
 		name: "bots",
@@ -30,7 +31,7 @@ export function teamTools(pi: ExtensionAPI, team: Team, self: string): void {
 		parameters: z.object({ to: z.string().describe("The bot's @tag"), text: z.string().describe("What you need, complete in itself: it sees nothing of your conversation") }),
 		approval: "read",
 		loadMode: "essential",
-		execute: async (_id, { to, text }) => say(`${team.message(self, to, text)} has it. The answer wakes you.`),
+		execute: async (_id, { to, text }) => say(`${team.message(self, to, seal(text))} has it. The answer wakes you.`),
 	});
 	pi.registerTool({
 		name: "bot_create",
@@ -48,7 +49,7 @@ export function teamTools(pi: ExtensionAPI, team: Team, self: string): void {
 			bots.map(bot => `${flat(bot.name)}: ${flat(bot.job)}${bot.access === "read" ? " (read only)" : ""}${bot.voice ? `\n  Character: ${flat(bot.voice)}` : ""}`).join("\n")),
 		loadMode: "essential",
 		execute: async (_id, { bots }) => {
-			team.createBots((bots as { name: string; job: string; voice?: string; access?: "ask" | "read" }[]).map(({ job, ...bot }) => ({ ...bot, role: job })));
+			team.createBots(seal(bots as { name: string; job: string; voice?: string; access?: "ask" | "read" }[]).map(({ job, ...bot }) => ({ ...bot, role: job })));
 			return say(`On the team now:\n${team.roster(self)}`);
 		},
 	});
@@ -71,8 +72,8 @@ export function teamTools(pi: ExtensionAPI, team: Team, self: string): void {
 				if (!id) throw new Error(`There is no bot called ${member}`);
 				return id;
 			});
-			team.createRoom(name, topic, [...new Set([self, ...ids])]);
-			team.postRoom(self, name, first);
+			team.createRoom(name, seal(topic), [...new Set([self, ...ids])]);
+			team.postRoom(self, name, seal(first));
 			return say(`The group "${name}" is open and your message is in it.`);
 		},
 	});
@@ -92,7 +93,7 @@ export function teamTools(pi: ExtensionAPI, team: Team, self: string): void {
 		loadMode: "essential",
 		execute: async (_id, { name, task, at, days, every }) => {
 			if ((at === undefined) === (every === undefined)) throw new Error("Give either `at` or `every`");
-			const routine = team.addRoutine(self, name, task, at !== undefined ? { at, days: days ?? [0, 1, 2, 3, 4, 5, 6] } : { every: every ?? 0 });
+			const routine = team.addRoutine(self, seal(name), seal(task), at !== undefined ? { at, days: days ?? [0, 1, 2, 3, 4, 5, 6] } : { every: every ?? 0 });
 			return say(`Saved: ${whenText(routine.when)}. Next: ${new Date(routine.next).toString()}`);
 		},
 	});

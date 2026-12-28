@@ -24,14 +24,18 @@ import { lookup } from "@oh-my-pi/pi-coding-agent/config/registry";
 import { createNoOpUIContext } from "@oh-my-pi/pi-coding-agent/extensibility/extensions/noop-ui-context";
 import { initializeExtensions } from "@oh-my-pi/pi-coding-agent/modes/runtime-init";
 import type { ImageContent } from "@oh-my-pi/pi-ai";
+import type { RichTextPart } from "@oh-my-pi/pi-wire";
 import { botHome } from "./paths";
 import { photoRules } from "./photos";
 import { type AskAnswer, type AskBody, type BotSpec, MAIL, type MailDetails } from "./protocol";
+import { eachText, pieces, type Vault } from "./secrets";
+import type { Space } from "./space";
 
 /** What all bots share of the omp process they live in. */
 export interface Host {
 	settings: Settings;
 	modelRegistry: ExtensionContext["modelRegistry"];
+	vault: Vault;
 }
 
 export interface Hooks {
@@ -54,7 +58,12 @@ const WANTS: Record<string, string> = {
 	bot_create: "add bots",
 	group_create: "open a group",
 	routine_add: "add a routine",
+	folder_open: "open a folder of yours",
+	deliver: "put something on your computer",
+	space_move: "work somewhere else",
 };
+/** What a bot that may only look can still ask for. */
+const LOOKS: Record<string, true> = { folder_open: true, space_move: true };
 
 /** Entries that belong in a chat; the rest is omp's bookkeeping. */
 export function shown(entry: SessionEntry): boolean {
@@ -82,6 +91,7 @@ export class BotSession {
 	constructor(
 		readonly spec: BotSpec,
 		readonly host: Host,
+		readonly space: Space,
 		readonly hooks: Hooks,
 	) {}
 
@@ -120,6 +130,8 @@ export class BotSession {
 		const home = botHome(spec.id);
 		const sessionManager = await this.manager();
 		const settings = await host.settings.cloneForCwd(home);
+		const own = spec.place === "space";
+		if (own) await this.space.choose();
 		lookup("tools.approvalMode")?.override(settings, spec.access === "full" ? "yolo" : "always-ask");
 		const { session, setToolUIContext } = await createAgentSession({
 			cwd: home,
@@ -134,6 +146,9 @@ export class BotSession {
 			...(spec.effort ? { thinkingLevel: spec.effort as AgentSession["thinkingLevel"] } : {}),
 			appendSystemPrompt: hooks.prompt(),
 			extensions: [pi => hooks.tools(pi), photoRules],
+			inheritedNamedSecrets: await host.vault.get(Object.keys(spec.secrets ?? {})),
+			// What works on this machine stays out of a space, and so does what would only start it.
+			...(own ? { disableExtensionDiscovery: true, enableMCP: false, enableLsp: false } : {}),
 			interactivePrompts: true,
 			bindProcessState: false,
 			autoTitle: false,
@@ -157,7 +172,7 @@ export class BotSession {
 		if (event.type === "message_end" && event.message.role === "assistant") {
 			const message = event.message;
 			this.#failed = message.stopReason === "error" ? message.errorMessage || "The model request failed" : undefined;
-			this.#said = textOf(message.content) || this.#said;
+			this.#said = this.shown(textOf(message.content)) || this.#said;
 		}
 		this.hooks.event(event);
 		if (event.type === "agent_end") this.#rest();
@@ -178,11 +193,13 @@ export class BotSession {
 		// Getters such as `theme` stay getters.
 		return Object.defineProperties(Object.create(base) as ExtensionUIContext, Object.getOwnPropertyDescriptors({
 			approve: async (prompt, options): Promise<ExtensionApprovalAnswer> => {
-				// A bot that may only look is refused at once; its prompt says so too.
-				if (this.spec.access === "read") return "deny";
 				const tool = /^Allow tool: (.+)$/m.exec(prompt.full)?.[1];
+				// A bot that may only look is refused at once; its prompt says so too.
+				if (this.spec.access === "read" && !LOOKS[tool ?? ""]) return "deny";
 				const title = tool ? `${this.spec.name} wants to ${WANTS[tool] ?? `use ${tool}`}` : `${this.spec.name} needs your OK`;
-				const value = await ask({ kind: "approval", title, prompt }, { signal: options?.signal, toolCallId: options?.toolCallId });
+				const { full, compact, shellCommand } = prompt;
+				const safe = { ...prompt, ...this.seal({ full, compact, ...(shellCommand === undefined ? {} : { shellCommand }) }) };
+				const value = await ask({ kind: "approval", title, prompt: safe }, { signal: options?.signal, toolCallId: options?.toolCallId });
 				// omp takes only an answer its prompt offers; anything else is a no there.
 				return (value ?? "deny") as ExtensionApprovalAnswer;
 			},
@@ -212,16 +229,47 @@ export class BotSession {
 		}
 	}
 
+	/** Gives the bot the secrets `text` names, and returns what each is called in this chat. */
+	async #grant(session: AgentSession, text: string): Promise<ReadonlyMap<string, RichTextPart & object>> {
+		const given = new Map<string, RichTextPart & object>();
+		for (const { id, value, ephemeral } of await this.host.vault.in(text)) {
+			const known = session.obfuscator?.describeNamedSecret(id);
+			const { n, placeholder } = known ? { n: known.n, placeholder: session.obfuscator?.placeholderForNamedSecret(id) ?? "" } : await session.registerNamedSecret(id, value, { ephemeral });
+			this.spec.secrets = { ...this.spec.secrets, [id]: placeholder };
+			given.set(id, { type: "secret", id, ...(ephemeral ? { ephemeral, n } : {}) });
+		}
+		return given;
+	}
+
+	/** What omp made of a secret, by its name again: for screens, other bots and the disk. */
+	shown = <T>(value: T): T => {
+		const names = Object.entries(this.spec.secrets ?? {}).filter(([, placeholder]) => placeholder);
+		if (!names.length) return value;
+		return eachText(value, text => (text.includes("$$") ? names.reduce((text, [id, placeholder]) => text.replaceAll(placeholder, `@s:${id}`), text) : text));
+	};
+
+	/** The same for what a tool was given, where omp has put the secrets themselves. */
+	seal = <T>(value: T): T => {
+		const hidden = this.#live?.obfuscator;
+		return hidden?.hasSecrets() ? this.shown(eachText(value, text => hidden.obfuscate(text))) : value;
+	};
+
 	/** The user's message: a prompt, or a steer while the bot works. */
 	user(text: string, images?: ImageContent[]): Promise<void> {
-		return this.#run(session => session.prompt(text, { streamingBehavior: "steer", images, userInitiated: true }));
+		return this.#run(async session => {
+			const given = await this.#grant(session, text);
+			const richText = given.size ? pieces(text, new Set(given.keys())).map(piece => (typeof piece === "string" ? piece : (given.get(piece.id) ?? ""))) : undefined;
+			return session.prompt(text, { streamingBehavior: "steer", images, userInitiated: true, ...(richText ? { richText } : {}) });
+		});
 	}
 
 	/** A message of ompa's, which starts a turn. */
 	mail(prompt: string, details: MailDetails): Promise<void> {
-		return this.#run(session =>
-			session.sendCustomMessage<MailDetails>({ customType: MAIL, content: prompt, display: true, details, attribution: "agent" }, { triggerTurn: true }),
-		);
+		return this.#run(async session => {
+			const given = await this.#grant(session, prompt);
+			const content = given.size ? pieces(prompt, new Set(given.keys())).map(piece => (typeof piece === "string" ? piece : this.spec.secrets?.[piece.id])).join("") : prompt;
+			return session.sendCustomMessage<MailDetails>({ customType: MAIL, content, display: true, details, attribution: "agent" }, { triggerTurn: true });
+		});
 	}
 
 	async stop(): Promise<void> {

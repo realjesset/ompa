@@ -1,6 +1,7 @@
 /** A chat as blocks: what was said in full, what was done in short. Reads omp's own session entries. */
 import type { SessionEntry } from "@oh-my-pi/pi-coding-agent";
 import type { ImageContent } from "@oh-my-pi/pi-ai";
+import type { RichTextPart } from "@oh-my-pi/pi-wire";
 import { MAIL, type MailDetails, type RoomLine } from "../engine/protocol";
 
 export interface Picture {
@@ -49,12 +50,42 @@ interface Message {
 	errorMessage?: string;
 	customType?: string;
 	details?: unknown;
+	/** The user's message as omp understood it; its plain text leaves out a secret without a name. */
+	richText?: readonly RichTextPart[];
+	/** Files the user named with `@`. */
+	files?: { image?: Picture }[];
 }
 
 const parts = (content: Message["content"] | undefined): Content[] => (typeof content === "string" ? [{ type: "text", text: content }] : (content ?? []));
 const textOf = (content: Message["content"] | undefined): string => parts(content).flatMap(part => (part.type === "text" && part.text ? [part.text] : [])).join("\n").replace(/^\s*\n|\s+$/g, "");
 const picturesOf = (content: Message["content"] | undefined): Picture[] =>
 	parts(content).flatMap(part => (part.type === "image" && part.data && part.mimeType ? [{ data: part.data, mimeType: part.mimeType }] : []));
+
+/** What the user wrote, with each secret named where it stood. */
+function written(message: Message): string {
+	const { richText } = message;
+	if (!richText?.some(part => typeof part !== "string" && part.type === "secret")) return textOf(message.content);
+	return richText
+		.map(part => {
+			if (typeof part === "string") return part;
+			switch (part.type) {
+				case "md":
+					return part.data;
+				case "secret":
+					return `@s:${part.id}`;
+				case "mention":
+					return part.url;
+				case "model":
+					return `^${part.selector}`;
+				case "skill":
+					return `/skill:${part.name}`;
+				default:
+					return "";
+			}
+		})
+		.join("")
+		.trim();
+}
 
 export function blocksOf(entries: readonly SessionEntry[], partial: unknown, live: ReadonlyMap<string, LiveTool>, name: string, resting: boolean): Block[] {
 	const out: Block[] = [];
@@ -93,9 +124,12 @@ export function blocksOf(entries: readonly SessionEntry[], partial: unknown, liv
 		if (entry.type !== "message") continue;
 		const message = entry.message as unknown as Message;
 		if (message.role === "user") {
-			const text = textOf(message.content);
+			const text = written(message);
 			const pictures = picturesOf(message.content);
 			if (text || pictures.length) out.push({ kind: "user", id: entry.id, text, pictures, at: message.timestamp ?? 0 });
+		} else if (message.role === "fileMention") {
+			const pictures = (message.files ?? []).flatMap(file => (file.image ? [file.image] : []));
+			if (pictures.length) out.push({ kind: "user", id: entry.id, text: "", pictures, at: message.timestamp ?? 0 });
 		} else if (message.role === "assistant") reply(entry.id, message, false);
 		else if (message.role === "toolResult") {
 			const made = open.get(message.toolCallId ?? "");
@@ -121,6 +155,11 @@ export function roomBlocks(lines: readonly RoomLine[]): Block[] {
 				? { kind: "user", id: line.id, text: line.text, pictures: [], at: line.at }
 				: { kind: "say", id: line.id, by: line.by, text: line.text, live: false, at: line.at },
 	);
+}
+
+/** A secret as people see it: a lock and its name, or a lock alone for one kept without a name. */
+export function locked(text: string, lock: string): string {
+	return text.replace(/@s:([a-z0-9](?:[a-z0-9._-]*[a-z0-9])?)/g, (_all, id: string) => `${lock} ${/^e-[a-z0-9]{6}$/.test(id) ? "secret" : id}`);
 }
 
 export type Segment = { kind: "md"; text: string } | { kind: "svg"; source: string } | { kind: "image"; path: string; alt: string };
@@ -163,14 +202,15 @@ export function segments(text: string): Segment[] {
 
 const LABELS: Record<string, string> = {
 	bash: "Bash", read: "Read", edit: "Edit", write: "Write", grep: "Grep", glob: "Glob", find: "Find", web_search: "Search", task: "Agents", ask: "Asked you", eval: "Eval",
-	todo: "Todo", wait: "Wait", bots: "Team", bot_create: "Add bots", group_create: "Open group", routine_add: "Add routine", routine_list: "Routines", routine_remove: "Remove routine",
+	todo: "Todo", wait: "Wait", space_setup: "Set up space", folder_open: "Open folder", deliver: "Deliver", space_move: "Move",
+	bots: "Team", bot_create: "Add bots", group_create: "Open group", routine_add: "Add routine", routine_list: "Routines", routine_remove: "Remove routine",
 };
 export const label = (name: string): string => LABELS[name] ?? name.replace(/^mcp__/, "").replaceAll("_", " ");
 
 /** The one argument that says what a step is about. */
 export function target(step: Step): string {
 	const { args } = step;
-	for (const key of ["command", "path", "pattern", "query", "url", "name", "i"]) {
+	for (const key of ["command", "path", "pattern", "query", "url", "name", "from", "i"]) {
 		const value = args[key];
 		if (typeof value === "string" && value.trim()) return value.trim().split("\n")[0] ?? "";
 	}

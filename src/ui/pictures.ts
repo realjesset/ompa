@@ -2,9 +2,11 @@
 import * as os from "node:os";
 import * as path from "node:path";
 import { rasterizeSvg } from "@oh-my-pi/pi-natives";
-import { signal } from "@oh-my-pi/pi-tui";
+import { type Signal, signal } from "@oh-my-pi/pi-tui";
 import { registerBlob } from "@oh-my-pi/pi-tui/native/blobs";
 import type { Theme } from "@oh-my-pi/pi-tui/theme/contract";
+import { type Fate, fateOf, sniff } from "../engine/photos";
+import type { Picture } from "./blocks";
 
 export interface Shown {
 	blob: string;
@@ -14,51 +16,35 @@ export interface Shown {
 
 const MOST_BYTES = 20 * 1024 * 1024;
 
-/** Pixel size and type from a picture's first bytes; undefined for what terminals don't draw. */
-export function sniff(bytes: Uint8Array): { w: number; h: number; mime: string } | undefined {
-	const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-	if (bytes.length > 24 && view.getUint32(0) === 0x89504e47) return { w: view.getUint32(16), h: view.getUint32(20), mime: "image/png" };
-	if (bytes.length > 10 && view.getUint32(0) === 0x47494638) return { w: view.getUint16(6, true), h: view.getUint16(8, true), mime: "image/gif" };
-	if (bytes.length > 30 && view.getUint32(0) === 0x52494646 && view.getUint32(8) === 0x57454250) {
-		const kind = String.fromCharCode(...bytes.subarray(12, 16));
-		if (kind === "VP8X") return { w: 1 + (view.getUint32(24, true) & 0xffffff), h: 1 + (view.getUint32(26, true) >>> 8), mime: "image/webp" };
-		if (kind === "VP8 ") return { w: view.getUint16(26, true) & 0x3fff, h: view.getUint16(28, true) & 0x3fff, mime: "image/webp" };
-		if (kind === "VP8L") {
-			const bits = view.getUint32(21, true);
-			return { w: 1 + (bits & 0x3fff), h: 1 + ((bits >>> 14) & 0x3fff), mime: "image/webp" };
-		}
-	}
-	if (bytes.length > 4 && view.getUint16(0) === 0xffd8) {
-		for (let at = 2; at + 9 < bytes.length; ) {
-			if (bytes[at] !== 0xff) return undefined;
-			const marker = bytes[at + 1] ?? 0;
-			if (marker >= 0xc0 && marker <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(marker)) return { h: view.getUint16(at + 5), w: view.getUint16(at + 7), mime: "image/jpeg" };
-			at += 2 + view.getUint16(at + 2);
-		}
-	}
-	return undefined;
-}
-
 export function shown(bytes: Uint8Array): Shown | undefined {
 	const found = sniff(bytes);
 	return found && { blob: registerBlob(bytes, found.mime), w: found.w, h: found.h };
 }
 
 type State = Shown | "loading" | "failed";
-const cache = new Map<string, ReturnType<typeof signal<State>>>();
 const MOST_CACHED = 64;
 
-function once(key: string, make: () => Promise<Shown | undefined>): ReturnType<typeof signal<State>> {
-	let state = cache.get(key);
-	if (!state) {
-		const made = signal<State>("loading");
-		state = made;
-		cache.set(key, made);
-		if (cache.size > MOST_CACHED) cache.delete(cache.keys().next().value ?? "");
-		make().then(result => made.set(result ?? "failed"), () => made.set("failed"));
-	}
-	return state;
+/** `first` until `make` is done, then what it made; kept by key for as long as the last few are. */
+function keeper<T>(): (key: string, first: T, make: () => Promise<T>, failed: T) => () => T {
+	const cache = new Map<string, Signal<T>>();
+	return (key, first, make, failed) => {
+		let state = cache.get(key);
+		if (!state) {
+			const made = signal<T>(first);
+			state = made;
+			cache.set(key, made);
+			if (cache.size > MOST_CACHED) cache.delete(cache.keys().next().value ?? "");
+			make().then(result => made.set(result), () => made.set(failed));
+		}
+		return state;
+	};
 }
+
+const drawn = keeper<State>();
+const once = (key: string, make: () => Promise<Shown | undefined>): (() => State) => drawn(key, "loading", async () => (await make()) ?? "failed", "failed");
+
+const fates = keeper<Fate>();
+export const fate = (picture: Picture): (() => Fate) => fates(`${picture.data.length}:${Bun.hash(picture.data)}`, "clean", () => fateOf(picture), "not at all");
 
 /** A picture a reply names. Files on this machine and data URIs only: a reply must not make the screen call the web. */
 export function fromPath(src: string, home: string): () => State {

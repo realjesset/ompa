@@ -7,10 +7,19 @@ import type { ExtensionApprovalPrompt, ExtensionUIContext, SessionEntry } from "
 import type { ImageContent } from "@oh-my-pi/pi-ai";
 
 /** Raised when an older screen could misread the engine. The engine restarts itself for a newer screen. */
-export const PROTOCOL = 2;
+export const PROTOCOL = 3;
 
 /** What a bot may do without asking. */
 export type Access = "ask" | "read" | "full";
+
+/** Where a bot works: a space of its own, away from the user's files, or the computer itself. */
+export type Place = "space" | "computer";
+
+/** A folder of the user's that is open to a bot in its space, at the same path. */
+export interface Folder {
+	path: string;
+	write: boolean;
+}
 
 export interface BotSpec {
 	id: string;
@@ -22,6 +31,12 @@ export interface BotSpec {
 	/** An omp thinking level; omp's default when absent. */
 	effort?: string;
 	access: Access;
+	place: Place;
+	/** What its space is; settled when it is first needed, and kept. */
+	box?: { kind: "container"; engine: string; sock?: string } | { kind: "sandbox" };
+	folders?: Folder[];
+	/** The secrets it was given, by id, each with the placeholder its model reads. */
+	secrets?: Record<string, string>;
 	/** omp's session file: the whole conversation. Absent until the bot has said something. */
 	sessionFile?: string;
 	unread: number;
@@ -68,9 +83,11 @@ export interface Ask {
 /** What omp's dialog returned; `null` when closed. */
 export type AskAnswer = unknown;
 
-export interface BotView extends Omit<BotSpec, "sessionFile"> {
+export interface BotView extends Omit<BotSpec, "sessionFile" | "box" | "secrets"> {
 	kind: "bot";
 	tag: string;
+	/** Where it works, for people. */
+	where: string;
 	state: "ready" | "working" | "needs";
 	/** The last thing it said, or what it is doing. */
 	line: string;
@@ -131,9 +148,15 @@ export interface Ops {
 	watch: [{ to: string | null }, null];
 	history: [{ to: string; before?: string; limit?: number }, Page<SessionEntry>];
 	lines: [{ to: string; before?: string; limit?: number }, Page<RoomLine>];
-	createBots: [{ bots: { name: string; role: string; voice?: string; model?: string; effort?: string; access?: Access }[] }, string[]];
+	createBots: [{ bots: { name: string; role: string; voice?: string; model?: string; effort?: string; access?: Access; place?: Place }[] }, string[]];
 	createRoom: [{ name: string; topic?: string; members: string[] }, string];
-	edit: [{ bot: string; role?: string; model?: string | null; effort?: string | null; access?: Access }, null];
+	edit: [{ bot: string; role?: string; model?: string | null; effort?: string | null; access?: Access; place?: Place }, null];
+	/** Closes every folder of the user's to the bot but these. */
+	folders: [{ bot: string; keep: string[] }, null];
+	/** The names of the user's saved secrets. */
+	secrets: [Record<string, never>, string[]];
+	/** The id `value` is known by. Without one, `keep` keeps it: under a name for good, or until the engine ends. */
+	secret: [{ value: string; keep?: { name?: string } }, string | null];
 	remove: [{ id: string }, null];
 	/** Starts a new omp session for the bot; the old one stays in omp's session list. */
 	fresh: [{ bot: string }, null];

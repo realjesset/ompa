@@ -6,13 +6,15 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { logger } from "@oh-my-pi/pi-coding-agent";
 import type { ImageContent } from "@oh-my-pi/pi-ai";
-import { FOREMAN, guide } from "./guide";
+import { guide, MONOGRAM } from "./guide";
 import { botDir, root } from "./paths";
 import type {
-	Access, Ask, AskAnswer, AskBody, BotSpec, BotView, MailDetails, News, RoomLine, RoomSpec, RoomView, RoutineSpec, TeamView,
+	Access, Ask, AskAnswer, AskBody, BotSpec, BotView, MailDetails, News, Place, RoomLine, RoomSpec, RoomView, RoutineSpec, TeamView,
 } from "./protocol";
 import { nextRun } from "./routines";
 import { BotSession, type Host } from "./session";
+import { Space } from "./space";
+import { moveTool, PLACES, spaceTools } from "./space-tools";
 import { type InboxItem, type Job, load, readSoul, RoomLog, type Saved, save, starterSoul, writeSoul } from "./store";
 import { callsEveryone, reserved, tagOf, tagsIn } from "./tags";
 import { teamTools } from "./tools";
@@ -35,6 +37,7 @@ interface Turn {
 interface Bot {
 	spec: BotSpec;
 	session: BotSession;
+	space: Space;
 	turn?: Turn;
 	inbox: InboxItem[];
 	asks: (Ask & { settle: (value: AskAnswer) => void })[];
@@ -60,6 +63,12 @@ export interface NewBot {
 	model?: string;
 	effort?: string;
 	access?: Access;
+	place?: Place;
+}
+
+function whereOf({ place, box }: BotSpec): string {
+	if (place === "computer") return PLACES.computer;
+	return box ? (box.kind === "container" ? `${box.engine} container` : "macOS sandbox") : PLACES.space;
 }
 
 const oneLine = (text: string, most = 160): string => {
@@ -93,7 +102,7 @@ export class Team {
 	) {
 		const saved = load();
 		if (saved) this.#restore(saved);
-		else this.#add({ id: "foreman", name: "Foreman", role: "Runs your team and your agents", access: "ask", unread: 0 }, FOREMAN);
+		else this.#add({ id: "monogram", name: "Monogram", role: "Runs the agency", access: "ask", place: "space", unread: 0 }, MONOGRAM);
 		this.#tick();
 		for (const id of this.#bots.keys()) this.#pump(id);
 		for (const room of this.#rooms.keys()) this.#pumpRoom(room);
@@ -121,23 +130,28 @@ export class Team {
 	}
 
 	#bot(spec: BotSpec, line = "", at = 0): Bot {
-		const session = new BotSession(spec, this.host, {
+		const space = new Space(spec, () => this.#changed());
+		const session: BotSession = new BotSession(spec, this.host, space, {
 			ask: (body, options) => this.#ask(spec.id, body, options),
 			entry: entry => {
-				if (this.watched(spec.id)) this.news({ ev: "entry", bot: spec.id, entry });
+				if (this.watched(spec.id)) this.news({ ev: "entry", bot: spec.id, entry: session.shown(entry) });
 			},
 			event: event => {
 				if (!this.watched(spec.id)) return;
-				if (event.type === "message_update" && event.message.role === "assistant") this.news({ ev: "partial", bot: spec.id, message: event.message });
+				if (event.type === "message_update" && event.message.role === "assistant") this.news({ ev: "partial", bot: spec.id, message: session.shown(event.message) });
 				else if (event.type === "message_end" && event.message.role === "assistant") this.news({ ev: "partial", bot: spec.id, message: null });
-				else if (event.type === "tool_execution_update") this.news({ ev: "tool", bot: spec.id, id: event.toolCallId, result: event.partialResult, done: false });
-				else if (event.type === "tool_execution_end") this.news({ ev: "tool", bot: spec.id, id: event.toolCallId, result: event.result, done: true });
+				else if (event.type === "tool_execution_update") this.news({ ev: "tool", bot: spec.id, id: event.toolCallId, result: session.shown(event.partialResult), done: false });
+				else if (event.type === "tool_execution_end") this.news({ ev: "tool", bot: spec.id, id: event.toolCallId, result: session.shown(event.result), done: true });
 			},
 			rested: end => this.#rested(spec.id, end),
-			tools: pi => teamTools(pi, this, spec.id),
-			prompt: () => guide({ name: spec.name, tag: tagOf(spec.name), access: spec.access }, readSoul(spec.id), this.roster(spec.id)),
+			tools: pi => {
+				teamTools(pi, this, spec.id, session.seal);
+				moveTool(pi, this, spec.id);
+				if (spec.place === "space") spaceTools(pi, space, this, spec.id);
+			},
+			prompt: () => guide(spec, space.home, readSoul(spec.id), this.roster(spec.id)),
 		});
-		const bot: Bot = { spec, session, inbox: [], asks: [], line, at, stale: false };
+		const bot: Bot = { spec, session, space, inbox: [], asks: [], line, at, stale: false };
 		this.#bots.set(spec.id, bot);
 		return bot;
 	}
@@ -182,13 +196,14 @@ export class Team {
 	view(): TeamView {
 		return {
 			bots: [...this.#bots.values()].map((bot): BotView => {
-				const { sessionFile: _file, ...spec } = bot.spec;
+				const { sessionFile: _file, box: _box, secrets: _secrets, ...spec } = bot.spec;
 				const live = bot.session.live;
 				const context = live?.getContextUsage()?.percent;
 				return {
 					...spec,
 					kind: "bot",
 					tag: tagOf(spec.name),
+					where: whereOf(bot.spec),
 					state: bot.asks.length ? "needs" : bot.turn ? "working" : "ready",
 					line: bot.line,
 					at: bot.at,
@@ -287,9 +302,9 @@ export class Team {
 			if (!bot.role.trim()) throw new Error(`Give ${bot.name} one job`);
 			tags.add(tag);
 		}
-		const ids = bots.map(({ voice, name, role, access = "ask", ...rest }) => {
+		const ids = bots.map(({ voice, name, role, access = "ask", place = "space", ...rest }) => {
 			const id = this.#newId(name);
-			this.#add({ id, name: name.trim(), role: oneLine(role, 120), access, unread: 0, ...rest }, starterSoul(name.trim(), role.trim(), voice));
+			this.#add({ id, name: name.trim(), role: oneLine(role, 120), access, place, unread: 0, ...rest }, starterSoul(name.trim(), role.trim(), voice));
 			return id;
 		});
 		this.#changed();
@@ -307,14 +322,48 @@ export class Team {
 		return id;
 	}
 
-	edit(id: string, change: { role?: string; model?: string | null; effort?: string | null; access?: Access }): void {
+	edit(id: string, change: { role?: string; model?: string | null; effort?: string | null; access?: Access; place?: Place }): void {
 		const bot = this.#need(id);
-		const { role, model, effort, access } = change;
+		const { role, model, effort, access, place } = change;
 		if (role !== undefined) bot.spec.role = oneLine(role, 120);
 		if (model !== undefined) bot.spec.model = model ?? undefined;
 		if (effort !== undefined) bot.spec.effort = effort ?? undefined;
 		if (access !== undefined) bot.spec.access = access;
+		if (place !== undefined) {
+			bot.spec.place = place;
+			// Looks again for a container app; with the same one it finds its container as it was.
+			bot.spec.box = undefined;
+		}
 		this.#renew(bot);
+	}
+
+	/** The user let a bot work elsewhere. It goes on there with what it was doing. */
+	move(id: string, place: Place): void {
+		const bot = this.#need(id);
+		if (bot.spec.place === place) throw new Error("You already work there.");
+		this.edit(id, { place });
+		const job = bot.turn?.freed ? undefined : bot.turn?.job;
+		bot.inbox.unshift({
+			mail: { kind: "resume", name: "ompa", text: `Moved to ${PLACES[place]}` },
+			prompt: "You have moved, and your instructions say where you work now. Go on with what you were doing.",
+			...(job ? { job: job.id } : {}),
+			hops: bot.turn?.hops ?? 0,
+		});
+	}
+
+	/** The user opened a folder to a bot. It is there from the next command on. */
+	open(id: string, folder: string, write: boolean): void {
+		const { spec } = this.#need(id);
+		spec.folders = [...(spec.folders ?? []).filter(other => other.path !== folder), { path: folder, write }];
+		this.#changed();
+	}
+
+	async keepFolders(id: string, keep: string[]): Promise<void> {
+		const bot = this.#need(id);
+		bot.spec.folders = bot.spec.folders?.filter(folder => keep.includes(folder.path));
+		this.#renew(bot);
+		// A container keeps its mounts until it is made anew, and a program left running in it could go on reading.
+		if (bot.spec.box) await bot.space.ready();
 	}
 
 	soul(id: string, text?: string): string {
@@ -364,6 +413,7 @@ export class Team {
 		for (const job of this.#jobs) if (job.from === id) job.from = undefined;
 		await bot.session.stop();
 		await bot.session.close();
+		await bot.space.drop().catch(error => logger.warn("ompa: a bot's container was not removed", { bot: id, error: String(error) }));
 		// Its folder can hold work of the user's, so it is put aside and not deleted.
 		if (fs.existsSync(botDir(id))) {
 			const aside = path.join(root(), "removed");

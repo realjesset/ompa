@@ -21,6 +21,10 @@ export function botDir(id: string): string {
 export function botHome(id: string): string {
 	return path.join(botDir(id), "home");
 }
+/** What a bot in a space of its own has written, see `space.ts`. omp never works in here. */
+export function spaceDir(id: string): string {
+	return path.join(botDir(id), "space");
+}
 export function soulPath(id: string): string {
 	return path.join(botDir(id), "SOUL.md");
 }

@@ -7,14 +7,17 @@ import type { Subprocess } from "bun";
 import type { Client as ClientType } from "../src/client";
 import type { BotView, News, Ops, TeamView } from "../src/engine/protocol";
 import { fakeModel } from "./model";
-import { jpeg, marksIn } from "./photo";
+import { blocksOf } from "../src/ui/blocks";
+import { jpeg, marksIn, png } from "./photo";
 
 setDefaultTimeout(20_000);
-const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "ompa-test-")));
+// Container apps share the user's home, not the system's temp folder.
+const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.homedir(), ".ompa-test-")));
 process.env.PI_CODING_AGENT_DIR = dir;
 // After the folder is set: omp reads it once.
 const { Client } = await import("../src/client");
-const { root, botHome, socketPath } = await import("../src/engine/paths");
+const { root, botHome, socketPath, spaceDir } = await import("../src/engine/paths");
+const { Space } = await import("../src/engine/space");
 const model = fakeModel();
 const omp = Bun.which("omp");
 if (!omp) throw new Error("These tests need omp on PATH");
@@ -42,7 +45,7 @@ const onNews = (item: News) => {
 async function start(extra: Record<string, string> = {}): Promise<void> {
 	engine = Bun.spawn([omp!, "--mode", "rpc", "--no-ui", "--no-session", "--no-extensions", "-e", path.join(import.meta.dir, "../src/engine/index.ts")], {
 		cwd: dir,
-		env: { ...process.env, PI_CODING_AGENT_DIR: dir, OMP_DAEMON_DIR: path.join(dir, "daemon"), OMPA_ENGINE: "1", ...extra },
+		env: { ...process.env, PI_CODING_AGENT_DIR: dir, OMP_DAEMON_DIR: path.join(dir, "daemon"), OMPA_ENGINE: "1", CI: "1", ...extra }, // CI: omp then leaves the user's keychain alone
 		stdin: "pipe",
 		stdout: "ignore",
 		stderr: "pipe",
@@ -67,8 +70,16 @@ const bot = (name: string): BotView => {
 const rested = (name: string, line: string) => until(`${name} says ${line}`, () => bot(name).state === "ready" && bot(name).line.includes(line));
 const asks = (name: string) => until(`${name} asks`, () => bot(name).asks[0]);
 const add = async (bots: Ops["createBots"][0]["bots"]) => {
-	const ids = await client.ask("createBots", { bots });
+	const ids = await client.ask("createBots", { bots: bots.map(bot => ({ place: "computer", ...bot })) });
 	await until("on the team", () => ids.every(id => team.bots.some(bot => bot.id === id)));
+};
+/** Has a bot call a tool, and returns what its model read back. */
+const call = async (name: string, tool: string, args: object, answer?: string): Promise<string> => {
+	const from = model.seen.length;
+	await client.ask("send", { to: bot(name).id, text: `do ${tool} ${JSON.stringify(args)}` });
+	if (answer) await client.ask("answer", { ask: (await asks(name)).id, value: answer });
+	await until(`${name} is done with ${tool}`, () => model.seen.length >= from + 2 && bot(name).state === "ready", 60_000);
+	return model.seen[from + 1] ?? "";
 };
 const texts = async (to: string) => JSON.stringify((await client.ask("history", { to })).items);
 
@@ -79,6 +90,7 @@ beforeAll(async () => {
 		`providers:\n  fake:\n    baseUrl: http://127.0.0.1:${model.port}/v1\n    apiKey: none\n    api: openai-completions\n    models:\n      - id: echo\n        name: Echo\n        input: [text, image]\n        contextWindow: 128000\n        maxTokens: 4096\n`,
 	);
 	await start();
+	await client.ask("edit", { bot: "monogram", place: "computer" });
 }, 40_000);
 
 afterAll(async () => {
@@ -90,40 +102,40 @@ afterAll(async () => {
 });
 
 describe("a bot", () => {
-	test("starts as Foreman alone and answers", async () => {
-		expect(team.bots.map(b => b.name)).toEqual(["Foreman"]);
-		await client.ask("send", { to: "foreman", text: "say hello there" });
-		await rested("Foreman", "hello there");
-		expect(bot("Foreman").unread).toBe(1);
-		expect(model.systems.at(-1)).toContain("You are Foreman");
+	test("starts as Monogram alone and answers", async () => {
+		expect(team.bots.map(b => b.name)).toEqual(["Monogram"]);
+		await client.ask("send", { to: "monogram", text: "say hello there" });
+		await rested("Monogram", "hello there");
+		expect(bot("Monogram").unread).toBe(1);
+		expect(model.systems.at(-1)).toContain("You are Monogram");
 	});
 
 	test("keeps its chat as an ordinary omp session", async () => {
-		const page = await client.ask("history", { to: "foreman" });
+		const page = await client.ask("history", { to: "monogram" });
 		expect(page.items.map(entry => entry.type)).toEqual(["message", "message"]);
 		const files = [...new Bun.Glob("**/*.jsonl").scanSync(path.join(dir, "sessions"))];
 		expect(files.length).toBe(1);
 	});
 
 	test("streams to who watches, and watching marks it read", async () => {
-		await client.ask("watch", { to: "foreman" });
-		await until("read", () => bot("Foreman").unread === 0);
+		await client.ask("watch", { to: "monogram" });
+		await until("read", () => bot("Monogram").unread === 0);
 		news.length = 0;
-		await client.ask("send", { to: "foreman", text: "slow 80 one two three four" });
-		await rested("Foreman", "one two three four");
+		await client.ask("send", { to: "monogram", text: "slow 80 one two three four" });
+		await rested("Monogram", "one two three four");
 		const kinds = news.map(item => item.ev);
 		expect(kinds.filter(kind => kind === "partial").length).toBeGreaterThan(2);
 		expect(kinds.filter(kind => kind === "entry").length).toBe(2);
-		expect(bot("Foreman").unread).toBe(0);
+		expect(bot("Monogram").unread).toBe(0);
 		await client.ask("watch", { to: null });
 	});
 
 	test("pages back through its history without gaps or repeats", async () => {
-		const all = (await client.ask("history", { to: "foreman" })).items.map(entry => entry.id);
+		const all = (await client.ask("history", { to: "monogram" })).items.map(entry => entry.id);
 		const got: string[] = [];
 		let before: string | undefined;
 		for (;;) {
-			const page = await client.ask("history", { to: "foreman", limit: 3, ...(before ? { before } : {}) });
+			const page = await client.ask("history", { to: "monogram", limit: 3, ...(before ? { before } : {}) });
 			got.unshift(...page.items.map(entry => entry.id));
 			before = page.items[0]?.id;
 			if (!page.more) break;
@@ -132,18 +144,18 @@ describe("a bot", () => {
 	});
 
 	test("says when the model refuses, and works afterwards", async () => {
-		await client.ask("send", { to: "foreman", text: "fail" });
-		await rested("Foreman", "refused by the test");
-		await client.ask("send", { to: "foreman", text: "say better now" });
-		await rested("Foreman", "better now");
+		await client.ask("send", { to: "monogram", text: "fail" });
+		await rested("Monogram", "refused by the test");
+		await client.ask("send", { to: "monogram", text: "say better now" });
+		await rested("Monogram", "better now");
 	});
 
 	test("stops when told", async () => {
-		await client.ask("send", { to: "foreman", text: `slow 200 ${"word ".repeat(60)}` });
-		await until("working", () => bot("Foreman").state === "working");
+		await client.ask("send", { to: "monogram", text: `slow 200 ${"word ".repeat(60)}` });
+		await until("working", () => bot("Monogram").state === "working");
 		await Bun.sleep(400);
-		await client.ask("stop", { to: "foreman" });
-		await until("rested", () => bot("Foreman").state === "ready", 5000);
+		await client.ask("stop", { to: "monogram" });
+		await until("rested", () => bot("Monogram").state === "ready", 5000);
 	});
 });
 
@@ -151,115 +163,118 @@ describe("permissions", () => {
 	const write = (file: string) => `do write ${JSON.stringify({ path: file, content: "hi" })}`;
 
 	test("a change waits for a yes; a no leaves nothing", async () => {
-		const file = path.join(botHome("foreman"), "a.txt");
-		await client.ask("send", { to: "foreman", text: write(file) });
-		const ask = await asks("Foreman");
+		const file = path.join(botHome("monogram"), "a.txt");
+		await client.ask("send", { to: "monogram", text: write(file) });
+		const ask = await asks("Monogram");
 		expect(ask.body.kind).toBe("approval");
 		expect(ask.toolCallId).toBeTruthy();
 		expect(fs.existsSync(file)).toBe(false);
 		expect(await client.ask("answer", { ask: ask.id, value: "deny" })).toBe(true);
-		await until("rested", () => bot("Foreman").state === "ready");
+		await until("rested", () => bot("Monogram").state === "ready");
 		expect(fs.existsSync(file)).toBe(false);
-		await client.ask("send", { to: "foreman", text: write(file) });
-		const again = await asks("Foreman");
+		await client.ask("send", { to: "monogram", text: write(file) });
+		const again = await asks("Monogram");
 		await client.ask("answer", { ask: again.id, value: "once" });
 		await until("written", () => fs.existsSync(file));
 		// The second of two screens to answer is told so.
 		expect(await client.ask("answer", { ask: again.id, value: "deny" })).toBe(false);
-		await until("rested", () => bot("Foreman").state === "ready");
+		await until("rested", () => bot("Monogram").state === "ready");
 	});
 
 	test("an odd answer is a no", async () => {
-		const file = path.join(botHome("foreman"), "odd.txt");
-		await client.ask("send", { to: "foreman", text: write(file) });
-		await client.ask("answer", { ask: (await asks("Foreman")).id, value: { yes: true } });
-		await until("rested", () => bot("Foreman").state === "ready");
+		const file = path.join(botHome("monogram"), "odd.txt");
+		await client.ask("send", { to: "monogram", text: write(file) });
+		await client.ask("answer", { ask: (await asks("Monogram")).id, value: { yes: true } });
+		await until("rested", () => bot("Monogram").state === "ready");
 		expect(fs.existsSync(file)).toBe(false);
 	});
 
 	test("a read-only bot is refused without asking", async () => {
-		await add([{ name: "Scout", role: "Looks things up", access: "read" }]);
-		const file = path.join(dir, "scout.txt");
-		await client.ask("send", { to: "scout", text: write(file) });
-		await rested("Scout", "done:");
-		expect(bot("Scout").asks).toEqual([]);
+		await add([{ name: "Irving", role: "Looks things up", access: "read" }]);
+		const file = path.join(dir, "irving.txt");
+		await client.ask("send", { to: "irving", text: write(file) });
+		await rested("Irving", "done:");
+		expect(bot("Irving").asks).toEqual([]);
 		expect(fs.existsSync(file)).toBe(false);
 	});
 
 	test("a full-access bot doesn't ask, and changing it counts from the next turn", async () => {
-		await client.ask("edit", { bot: "scout", access: "full" });
-		const file = path.join(botHome("scout"), "b.txt");
-		await client.ask("send", { to: "scout", text: write(file) });
+		await client.ask("edit", { bot: "irving", access: "full" });
+		const file = path.join(botHome("irving"), "b.txt");
+		await client.ask("send", { to: "irving", text: write(file) });
 		await until("written", () => fs.existsSync(file));
-		await client.ask("edit", { bot: "scout", access: "read" });
+		await client.ask("edit", { bot: "irving", access: "read" });
 	});
 
 	test("omp's own question form reaches the screen and its answer the bot", async () => {
 		const html = '<form><fieldset><legend>Which?</legend><label><input type="radio" name="pick" value="a" checked>A</label><label><input type="radio" name="pick" value="b">B</label></fieldset></form>';
-		await client.ask("send", { to: "foreman", text: `do ask ${JSON.stringify({ html, i: "Asking" })}` });
-		const ask = await asks("Foreman");
+		await client.ask("send", { to: "monogram", text: `do ask ${JSON.stringify({ html, i: "Asking" })}` });
+		const ask = await asks("Monogram");
 		expect(ask.body.kind).toBe("form");
 		await client.ask("answer", { ask: ask.id, value: { data: { pick: "b" } } });
-		await until("rested", () => bot("Foreman").state === "ready");
+		await until("rested", () => bot("Monogram").state === "ready");
 		expect(model.seen.at(-1)).toContain('"b"');
 	});
 });
 
 describe("between bots", () => {
 	test("a message is answered and the answer wakes the sender", async () => {
-		await add([{ name: "Patch", role: "Fixes bugs" }]);
-		await client.ask("send", { to: "foreman", text: `do bot_message ${JSON.stringify({ to: "@patch", text: "say the cause is a trailing space" })}` });
-		await until("the answer came back", () => model.seen.some(text => text.includes("Patch answered your message") && text.includes("trailing space")));
+		await add([{ name: "Carl", role: "Fixes bugs" }]);
+		await client.ask("send", { to: "monogram", text: `do bot_message ${JSON.stringify({ to: "@carl", text: "say the cause is a trailing space" })}` });
+		await until("the answer came back", () => model.seen.some(text => text.includes("Carl answered your message") && text.includes("trailing space")));
 		await until("all rest", () => team.bots.every(b => b.state === "ready"));
-		expect(await texts("patch")).toContain('"kind":"mail"');
-		expect(await texts("foreman")).toContain('"kind":"answer"');
+		expect(await texts("carl")).toContain('"kind":"mail"');
+		expect(await texts("monogram")).toContain('"kind":"answer"');
 		// Work for another bot is not news for the user.
-		expect(bot("Patch").unread).toBe(0);
+		expect(bot("Carl").unread).toBe(0);
 	});
 
 	test("a bot waits for the bot it asked before it answers", async () => {
-		const inner = `do bot_message ${JSON.stringify({ to: "scout", text: "say forty-two" })}`;
+		const inner = `do bot_message ${JSON.stringify({ to: "irving", text: "say forty-two" })}`;
 		const before = model.seen.length;
-		await client.ask("send", { to: "foreman", text: `do bot_message ${JSON.stringify({ to: "patch", text: inner })}` });
-		await until("Foreman hears once", () => model.seen.slice(before).some(text => text.includes("Patch answered your message")));
+		await client.ask("send", { to: "monogram", text: `do bot_message ${JSON.stringify({ to: "carl", text: inner })}` });
+		await until("Monogram hears once", () => model.seen.slice(before).some(text => text.includes("Carl answered your message")));
 		await until("all rest", () => team.bots.every(b => b.state === "ready"));
 		const seen = model.seen.slice(before);
-		expect(seen.filter(text => text.includes("Patch answered your message")).length).toBe(1);
-		expect(seen.findIndex(text => text.includes("Scout answered your message"))).toBeLessThan(seen.findIndex(text => text.includes("Patch answered your message")));
+		expect(seen.filter(text => text.includes("Carl answered your message")).length).toBe(1);
+		expect(seen.findIndex(text => text.includes("Irving answered your message"))).toBeLessThan(seen.findIndex(text => text.includes("Carl answered your message")));
 	});
 
 	test("the failure of one reaches the other", async () => {
-		await client.ask("send", { to: "foreman", text: `do bot_message ${JSON.stringify({ to: "patch", text: "fail" })}` });
-		await until("told", () => model.seen.some(text => text.includes("Patch could not answer") && text.includes("refused by the test")));
+		await client.ask("send", { to: "monogram", text: `do bot_message ${JSON.stringify({ to: "carl", text: "fail" })}` });
+		await until("told", () => model.seen.some(text => text.includes("Carl could not answer") && text.includes("refused by the test")));
 		await until("all rest", () => team.bots.every(b => b.state === "ready"));
 	});
 
 	test("they stop after so many messages in a row", async () => {
 		await client.ask("hops", { most: 1 });
-		const inner = `do bot_message ${JSON.stringify({ to: "scout", text: "say hi" })}`;
-		await client.ask("send", { to: "foreman", text: `do bot_message ${JSON.stringify({ to: "patch", text: inner })}` });
+		const inner = `do bot_message ${JSON.stringify({ to: "irving", text: "say hi" })}`;
+		await client.ask("send", { to: "monogram", text: `do bot_message ${JSON.stringify({ to: "carl", text: inner })}` });
 		await until("refused", () => model.seen.some(text => text.includes("messages in a row")));
 		await until("all rest", () => team.bots.every(b => b.state === "ready"));
 		await client.ask("hops", { most: 10 });
 	});
 
 	test("a bot adds bots after one yes for all of them", async () => {
-		const bots = [{ name: "Herald", job: "Writes release notes", voice: "Short and dry" }, { name: "Review", job: "Looks for security holes", access: "read" }];
-		await client.ask("send", { to: "foreman", text: `do bot_create ${JSON.stringify({ bots })}` });
-		const ask = await asks("Foreman");
+		const bots = [{ name: "Roger", job: "Writes release notes", voice: "Short and dry" }, { name: "Review", job: "Looks for security holes", access: "read" }];
+		await client.ask("send", { to: "monogram", text: `do bot_create ${JSON.stringify({ bots })}` });
+		const ask = await asks("Monogram");
 		// All of what is allowed, and in words.
 		if (ask.body.kind !== "approval") throw new Error("Not an approval");
-		expect(ask.body.title).toBe("Foreman wants to add bots");
-		expect(ask.body.prompt.full).toEndWith("\nHerald: Writes release notes\n  Character: Short and dry\nReview: Looks for security holes (read only)");
+		expect(ask.body.title).toBe("Monogram wants to add bots");
+		expect(ask.body.prompt.full).toEndWith("\nRoger: Writes release notes\n  Character: Short and dry\nReview: Looks for security holes (read only)");
 		expect(team.bots.length).toBe(3);
 		await client.ask("answer", { ask: ask.id, value: "once" });
 		await until("added", () => team.bots.length === 5);
+		// One made by a bot never starts out among the user's files.
+		expect(bot("Review").place).toBe("space");
+		for (const id of ["roger", "review"]) await client.ask("edit", { bot: id, place: "computer" });
 		expect(bot("Review").access).toBe("read");
-		await until("rested", () => bot("Foreman").state === "ready");
+		await until("rested", () => bot("Monogram").state === "ready");
 	});
 
 	test("names are checked, and a bad one adds none of the list", async () => {
-		await expect(add([{ name: "Fine", role: "x" }, { name: "patch", role: "x" }])).rejects.toThrow("already one called");
+		await expect(add([{ name: "Fine", role: "x" }, { name: "carl", role: "x" }])).rejects.toThrow("already one called");
 		await expect(add([{ name: "everyone", role: "x" }])).rejects.toThrow("already means");
 		await expect(add([{ name: "../..", role: "x" }])).rejects.toThrow("letters or digits");
 		expect(team.bots.length).toBe(5);
@@ -268,14 +283,14 @@ describe("between bots", () => {
 
 describe("groups", () => {
 	test("members answer in turn, and a tag calls only its bot", async () => {
-		const room = await client.ask("createRoom", { name: "Coupon Fix", topic: "", members: ["patch", "herald"] });
+		const room = await client.ask("createRoom", { name: "Coupon Fix", topic: "", members: ["carl", "roger"] });
 		await client.ask("send", { to: room, text: "say I am in" });
 		const lines = async () => (await client.ask("lines", { to: room })).items;
-		await until("both wrote", () => team.rooms[0]?.line.startsWith("Herald"));
-		expect((await lines()).map(line => line.by)).toEqual(["You", "Patch", "Herald"]);
+		await until("both wrote", () => team.rooms[0]?.line.startsWith("Roger"));
+		expect((await lines()).map(line => line.by)).toEqual(["You", "Carl", "Roger"]);
 		const before = model.seen.length;
-		await client.ask("send", { to: room, text: "@patch say only me" });
-		await until("Patch wrote", () => team.rooms[0]?.line === "Patch: only me");
+		await client.ask("send", { to: room, text: "@carl say only me" });
+		await until("Carl wrote", () => team.rooms[0]?.line === "Carl: only me");
 		await Bun.sleep(300);
 		expect((await lines()).length).toBe(5);
 		expect(model.seen.length - before).toBe(1);
@@ -283,37 +298,37 @@ describe("groups", () => {
 
 	test("PASS is not posted", async () => {
 		const room = team.rooms[0]!.id;
-		await client.ask("send", { to: room, text: "@herald say PASS" });
-		await until("rested", () => model.seen.at(-1)?.includes("say PASS") && bot("Herald").state === "ready");
+		await client.ask("send", { to: room, text: "@roger say PASS" });
+		await until("rested", () => model.seen.at(-1)?.includes("say PASS") && bot("Roger").state === "ready");
 		expect((await client.ask("lines", { to: room })).items.at(-1)?.by).toBe("You");
 	});
 });
 
 describe("over a restart", () => {
 	test("a routine asks once, is saved, and runs on demand", async () => {
-		await client.ask("send", { to: "herald", text: `do routine_add ${JSON.stringify({ name: "Morning", task: "say good morning", at: "09:00", days: [1, 2] })}` });
-		await client.ask("answer", { ask: (await asks("Herald")).id, value: "once" });
+		await client.ask("send", { to: "roger", text: `do routine_add ${JSON.stringify({ name: "Morning", task: "say good morning", at: "09:00", days: [1, 2] })}` });
+		await client.ask("answer", { ask: (await asks("Roger")).id, value: "once" });
 		const routine = await until("saved", () => team.routines[0]);
 		expect(routine.next).toBeGreaterThan(Date.now());
-		await until("rested", () => bot("Herald").state === "ready");
+		await until("rested", () => bot("Roger").state === "ready");
 		await client.ask("routine", { id: routine.id, run: true });
-		await rested("Herald", "good morning");
+		await rested("Roger", "good morning");
 	});
 
 	test("the team, the chats and unfinished work come back after a kill", async () => {
-		await client.ask("send", { to: "patch", text: `slow 300 ${"word ".repeat(80)}` });
-		await until("working", () => bot("Patch").state === "working");
+		await client.ask("send", { to: "carl", text: `slow 300 ${"word ".repeat(80)}` });
+		await until("working", () => bot("Carl").state === "working");
 		await Bun.sleep(700); // saved
-		const chat = (await client.ask("history", { to: "foreman" })).items.map(entry => entry.id);
+		const chat = (await client.ask("history", { to: "monogram" })).items.map(entry => entry.id);
 		client.close();
 		engine!.kill("SIGKILL");
 		await engine!.exited;
 		await start();
-		expect(team.bots.map(b => b.name)).toEqual(["Foreman", "Scout", "Patch", "Herald", "Review"]);
+		expect(team.bots.map(b => b.name)).toEqual(["Monogram", "Irving", "Carl", "Roger", "Review"]);
 		expect(team.rooms.map(r => r.name)).toEqual(["Coupon Fix"]);
 		expect(team.routines.length).toBe(1);
-		expect((await client.ask("history", { to: "foreman" })).items.map(entry => entry.id)).toEqual(chat);
-		await until("Patch went on", () => model.seen.some(text => text.includes("ompa stopped while you were at this")));
+		expect((await client.ask("history", { to: "monogram" })).items.map(entry => entry.id)).toEqual(chat);
+		await until("Carl went on", () => model.seen.some(text => text.includes("ompa stopped while you were at this")));
 	}, 40_000);
 
 	test("a second engine leaves the first alone", async () => {
@@ -325,10 +340,10 @@ describe("over a restart", () => {
 	}, 30_000);
 
 	test("removing a bot puts its folder aside", async () => {
-		await client.ask("remove", { id: "scout" });
-		await until("gone", () => !team.bots.some(b => b.id === "scout"));
+		await client.ask("remove", { id: "irving" });
+		await until("gone", () => !team.bots.some(b => b.id === "irving"));
 		const aside = fs.readdirSync(path.join(root(), "removed"));
-		expect(aside.some(name => name.startsWith("scout-"))).toBe(true);
+		expect(aside.some(name => name.startsWith("irving-"))).toBe(true);
 	});
 
 	test("only the user can reach it", () => {
@@ -344,35 +359,46 @@ describe("a photo reaches the model without its hidden data", () => {
 		return { some: all.length > 0, hidden: all.flatMap(marksIn) };
 	};
 	const clean = { some: true, hidden: [] };
-	const rest = () => until("Foreman rests", () => bot("Foreman").state === "ready");
-	const allow = async () => client.ask("answer", { ask: (await asks("Foreman")).id, value: "once" });
+	const rest = () => until("Monogram rests", () => bot("Monogram").state === "ready");
+	const allow = async () => client.ask("answer", { ask: (await asks("Monogram")).id, value: "once" });
 	let photo: Buffer;
 
 	beforeAll(async () => {
 		photo = await jpeg();
-		fs.mkdirSync(botHome("foreman"), { recursive: true });
-		fs.writeFileSync(path.join(botHome("foreman"), "home.jpg"), photo);
+		fs.mkdirSync(botHome("monogram"), { recursive: true });
+		fs.writeFileSync(path.join(botHome("monogram"), "home.jpg"), photo);
 	});
 
 	test("sent by the user, and the saved chat has none either", async () => {
 		const from = model.images.length;
-		await client.ask("send", { to: "foreman", text: "say nice garden", images: [{ type: "image", data: photo.toBase64(), mimeType: "image/jpeg" }] });
-		await rested("Foreman", "nice garden");
+		await client.ask("send", { to: "monogram", text: "say nice garden", images: [{ type: "image", data: photo.toBase64(), mimeType: "image/jpeg" }] });
+		await rested("Monogram", "nice garden");
 		expect(arrived(from)).toEqual(clean);
-		const saved = [...new Bun.Glob("**/*").scanSync({ cwd: dir, absolute: true, onlyFiles: true })].filter(file => !file.startsWith(botHome("foreman")));
+		const saved = [...new Bun.Glob("**/*").scanSync({ cwd: dir, absolute: true, onlyFiles: true })].filter(file => !file.startsWith(botHome("monogram")));
 		expect(saved.filter(file => marksIn(fs.readFileSync(file)).includes("MAKER-MARK"))).toEqual([]);
 	});
 
-	test("refused when it can't be cleaned", async () => {
+	test("one that can't be opened doesn't stop the message, and only what is no picture is refused", async () => {
+		// Shows its size, but its pixels can't be read.
+		const broken = await png();
+		broken.fill(0x55, broken.indexOf("IDAT") + 4, broken.indexOf("IDAT") + 40);
+		const sent = model.images.length;
+		await client.ask("send", { to: "monogram", text: "say still nice", images: [{ type: "image", data: broken.toBase64(), mimeType: "image/png" }] });
+		await rested("Monogram", "still nice");
+		// omp leaves it out itself, and the chat goes on.
+		expect(arrived(sent).hidden).toEqual([]);
+		await client.ask("send", { to: "monogram", text: "say and on" });
+		await rested("Monogram", "and on");
+		await client.ask("fresh", { bot: "monogram" });
 		const from = model.images.length;
-		expect(client.ask("send", { to: "foreman", text: "say no", images: [{ type: "image", data: Buffer.from("Exif MAKER-MARK").toBase64(), mimeType: "image/jpeg" }] })).rejects.toThrow();
+		expect(client.ask("send", { to: "monogram", text: "say no", images: [{ type: "image", data: Buffer.from("Exif MAKER-MARK").toBase64(), mimeType: "image/jpeg" }] })).rejects.toThrow();
 		await Bun.sleep(300);
 		expect(model.images.length).toBe(from);
 	});
 
 	test("read by the bot", async () => {
 		const from = model.images.length;
-		await client.ask("send", { to: "foreman", text: `do read {"path":"home.jpg"}` });
+		await client.ask("send", { to: "monogram", text: `do read {"path":"home.jpg"}` });
 		await until("a picture", () => arrived(from).some);
 		await rest();
 		expect(arrived(from)).toEqual(clean);
@@ -381,31 +407,292 @@ describe("a photo reaches the model without its hidden data", () => {
 	test("asked about with ?q=, and no copy stays behind", async () => {
 		const from = model.images.length;
 		const seen = model.seen.length;
-		await client.ask("send", { to: "foreman", text: `do read {"path":"home.jpg?q=say a red wall"}` });
+		await client.ask("send", { to: "monogram", text: `do read {"path":"home.jpg?q=say a red wall"}` });
 		await until("the question", () => model.seen.slice(seen).some(text => /red wall/.test(text) && !text.startsWith("do read")));
-		await rested("Foreman", "done:");
+		await rested("Monogram", "done:");
 		expect(arrived(from)).toEqual(clean);
 		expect(fs.readdirSync(os.tmpdir()).filter(name => name.startsWith("ompa-picture-"))).toEqual([]);
 	});
 
 	test("named with @ in a message", async () => {
-		await client.ask("fresh", { bot: "foreman" });
+		await client.ask("fresh", { bot: "monogram" });
 		const from = model.images.length;
-		await client.ask("send", { to: "foreman", text: "look at @home.jpg\nsay seen it" });
+		await client.ask("send", { to: "monogram", text: "look at @home.jpg\nsay seen it" });
 		await until("a picture", () => arrived(from).some);
 		await rest();
 		expect(arrived(from)).toEqual(clean);
 	});
 
 	test("read by a helper the bot starts", async () => {
-		await client.ask("fresh", { bot: "foreman" });
+		await client.ask("fresh", { bot: "monogram" });
 		const from = model.images.length;
-		const task = `Look.\ndo read {"path":"${path.join(botHome("foreman"), "home.jpg")}"}`;
-		await client.ask("send", { to: "foreman", text: `do task ${JSON.stringify({ i: "Looking", context: "None", tasks: [{ task, solutionSpace: "one" }] })}` });
+		const task = `Look.\ndo read {"path":"${path.join(botHome("monogram"), "home.jpg")}"}`;
+		await client.ask("send", { to: "monogram", text: `do task ${JSON.stringify({ i: "Looking", context: "None", tasks: [{ task, solutionSpace: "one" }] })}` });
 		await Promise.race([allow().catch(() => {}), until("a picture", () => arrived(from).some)]);
 		await until("a picture", () => arrived(from).some);
 		expect(arrived(from)).toEqual(clean);
-		await client.ask("stop", { to: "foreman" });
+		await client.ask("stop", { to: "monogram" });
 		await rest();
 	}, 40_000);
+});
+
+describe("a secret", () => {
+	const value = "sk-proj-Zx9Kq2mVb7Lw4Tn8Rd5Yh3Jc6Pf1Gs0";
+	const files = () => [...new Bun.Glob("**/*").scanSync({ cwd: dir, absolute: true, onlyFiles: true, dot: true })].filter(file => fs.readFileSync(file).includes(value)).map(file => path.relative(dir, file));
+	const rest = () => until("all rest", () => team.bots.every(b => b.state === "ready"));
+	let id: string;
+
+	test("is kept once, and named without giving it away", async () => {
+		expect(await client.ask("secret", { value })).toBeNull();
+		await expect(client.ask("secret", { value, keep: { name: value.slice(0, 20) } })).rejects.toThrow("gives the secret away");
+		id = (await client.ask("secret", { value, keep: {} })) ?? "";
+		expect(await client.ask("secret", { value })).toBe(id);
+		expect(files()).toEqual([]);
+	});
+
+	test("reaches the command and never the model, the chat or the disk", async () => {
+		await client.ask("edit", { bot: "monogram", access: "full" });
+		const out = path.join(botHome("monogram"), "used.txt");
+		await client.ask("watch", { to: "monogram" });
+		news.length = 0;
+		// With a full stop right after it, as in a sentence.
+		const said = await call("Monogram", "bash", { command: `printf %s "@s:${id}" > ${out}; cat ${out}; echo; echo Used @s:${id}.` });
+		expect(fs.readFileSync(out, "utf8")).toBe(value);
+		expect(said).toMatch(/Used \$\$.+\$\$\./);
+		expect(model.bodies.filter(body => body.includes(value))).toEqual([]);
+		expect(JSON.stringify(news)).not.toContain(value);
+		const chat = await texts("monogram");
+		expect(chat).not.toContain(value);
+		expect(chat).toContain(`Used @s:${id}.`);
+		// The user sees where in their own message it stood.
+		const blocks = blocksOf((await client.ask("history", { to: "monogram" })).items, null, new Map(), "Monogram", true);
+		const mine = blocks.findLast(block => block.kind === "user");
+		expect(mine?.kind === "user" && mine.text).toContain(`printf %s \\"@s:${id}\\"`);
+		await client.ask("watch", { to: null });
+		fs.rmSync(out);
+		expect(files()).toEqual([]);
+	});
+
+	test("handed to another bot works there, and is no more readable", async () => {
+		await client.ask("edit", { bot: "carl", access: "full" });
+		const out = path.join(botHome("carl"), "used.txt");
+		const inner = `do bash ${JSON.stringify({ command: `printf %s @s:${id} > ${out}` })}`;
+		await client.ask("send", { to: "monogram", text: `do bot_message ${JSON.stringify({ to: "carl", text: inner })}` });
+		await until("used", () => fs.existsSync(out) && fs.readFileSync(out, "utf8") === value);
+		await rest();
+		fs.rmSync(out);
+		await Bun.sleep(400); // saved
+		expect(files()).toEqual([]);
+		expect(model.bodies.filter(body => body.includes(value))).toEqual([]);
+	});
+
+	test("is hidden in a group, in a routine and on the card that asks", async () => {
+		const room = await client.ask("createRoom", { name: "Vault", members: ["carl"] });
+		await client.ask("send", { to: room, text: `say the key is @s:${id}` });
+		await until("written", () => team.rooms.find(r => r.id === room)?.line.startsWith("Carl"));
+		expect((await client.ask("lines", { to: room })).items.at(-1)?.text).toBe(`the key is @s:${id}`);
+		await client.ask("edit", { bot: "monogram", access: "ask" });
+		await client.ask("send", { to: "monogram", text: `do routine_add ${JSON.stringify({ name: "Later", task: `say use @s:${id}`, every: 600 })}` });
+		const ask = await asks("Monogram");
+		expect(JSON.stringify(ask)).not.toContain(value);
+		await client.ask("answer", { ask: ask.id, value: "once" });
+		const routine = await until("saved", () => team.routines.find(r => r.name === "Later"));
+		expect(routine.task).toBe(`say use @s:${id}`);
+		await rest();
+		await client.ask("routine", { id: routine.id, run: true });
+		await rested("Monogram", `use @s:${id}`);
+		await client.ask("routine", { id: routine.id, remove: true });
+		await Bun.sleep(400);
+		expect(files()).toEqual([]);
+		expect(model.bodies.filter(body => body.includes(value))).toEqual([]);
+	});
+
+	test("saved under a name still works after a restart", async () => {
+		const other = "ghp_Qw8Er5Ty2Ui9Op3As6Df1Gh4Jk7Lz0XcVb2N";
+		expect(await client.ask("secret", { value: other, keep: { name: "Danville GitHub" } })).toBe("danville-github");
+		expect(await client.ask("secrets", {})).toEqual(["danville-github"]);
+		await expect(client.ask("secret", { value: `${other}x`, keep: { name: "danville-github" } })).rejects.toThrow("already another");
+		await client.ask("edit", { bot: "monogram", access: "full" });
+		const out = path.join(botHome("monogram"), "again.txt");
+		await call("Monogram", "bash", { command: `printf %s @s:danville-github > ${out}` });
+		expect(fs.readFileSync(out, "utf8")).toBe(other);
+		await Bun.sleep(400);
+		client.close();
+		engine!.kill("SIGKILL");
+		await engine!.exited;
+		await start();
+		// The model goes by what the chat shows it, and nobody names the secret again.
+		fs.rmSync(out);
+		await client.ask("send", { to: "monogram", text: "repeat" });
+		await until("used again", () => fs.existsSync(out) && fs.readFileSync(out, "utf8") === other);
+		await rest();
+		await client.ask("edit", { bot: "monogram", access: "ask" });
+	}, 40_000);
+});
+
+describe("in a space of its own", () => {
+	const marker = "NOT-FOR-BOTS";
+	const mine = path.join(dir, "mine.txt");
+	/** A folder of the user's, where such folders may be. */
+	const shared = fs.realpathSync(fs.mkdtempSync("/tmp/ompa-open-"));
+	const files = () => spaceDir("norm");
+	const run = (command: string) => call("Norm", "bash", { command });
+
+	beforeAll(async () => {
+		fs.writeFileSync(mine, marker);
+		fs.writeFileSync(path.join(shared, "plan.txt"), "the plan");
+		await add([{ name: "Norm", role: "Works in a box", place: "space" }]);
+	});
+	afterAll(async () => {
+		if (team.bots.some(b => b.id === "norm")) await client.ask("remove", { id: "norm" });
+		fs.rmSync(shared, { recursive: true, force: true });
+	}, 60_000);
+
+	test("it runs commands and keeps files there, without asking", async () => {
+		expect(await run("echo $((40+2)) > a.txt && pwd && cat ~/a.txt")).toContain("42");
+		expect(bot("Norm").where).toMatch(/container|sandbox/);
+		expect(await call("Norm", "write", { path: "notes/b.txt", content: "one\ntwo\nthree\n" })).toContain("Written");
+		expect(await call("Norm", "edit", { path: "~/notes/b.txt", old: "two", new: "2 & $1" })).toContain("1 place");
+		expect(await call("Norm", "read", { path: "notes/b.txt:2-3" })).toBe("2 & $1\nthree\n");
+		expect(await call("Norm", "edit", { path: "notes/b.txt", old: "four", new: "" })).toContain("not in the file");
+		expect(fs.readFileSync(path.join(files(), "notes/b.txt"), "utf8")).toBe("one\n2 & $1\nthree\n");
+		// Where omp looks for settings and git's configuration, nothing of the bot's ever is.
+		expect(fs.readdirSync(botHome("norm"))).toEqual([]);
+	}, 120_000);
+
+	test("a failing command says so, with all it printed", async () => {
+		expect(await run("echo before; echo wrong >&2; exit 3")).toMatch(/before[\s\S]*wrong[\s\S]*3/);
+	});
+
+	test("it can't see the user's files, not by a path, a link or another tool", async () => {
+		for (const said of [
+			await run(`cat ${mine}`),
+			await call("Norm", "read", { path: mine }),
+			await run(`ln -sf ${mine} link; cat link`),
+			await call("Norm", "read", { path: "link" }),
+			await run(`read ${mine}`),
+			await run(`grep --pattern NOT --path ${dir}`),
+			await call("Norm", "grep", { pattern: "NOT", path: dir }),
+			await call("Norm", "glob", { path: `${dir}/*` }),
+			await call("Norm", "eval", { language: "py", code: `print(open("${mine}").read())` }),
+			await call("Norm", "task", { i: "x", context: "None", tasks: [{ task: `do read {"path":"${mine}"}`, solutionSpace: "one" }] }),
+			await call("Norm", "read", { path: `file://${mine}` }),
+			await call("Norm", "read", { path: "session://" }),
+		]) expect(said).not.toContain(marker);
+		expect(model.bodies.filter(body => body.includes(marker) && !body.includes("open(")).length).toBe(0);
+		const offered = model.tools.at(-1) ?? [];
+		expect(offered).toContain("bash");
+		for (const name of ["eval", "task", "glob", "grep", "lsp", "debug"]) expect(offered).not.toContain(name);
+	}, 90_000);
+
+	test("a page on the user's own network is refused", async () => {
+		expect(await call("Norm", "read", { path: `http://127.0.0.1:${model.port}/` })).toContain("own network");
+	});
+
+	test("a folder opens after a yes, to read, and closes again", async () => {
+		const plan = path.join(shared, "plan.txt");
+		expect(await run(`cat ${plan}`)).not.toContain("the plan");
+		await run("touch installed-before");
+		expect(await call("Norm", "folder_open", { path: shared, why: "To read the plan" }, "deny")).not.toContain("Open at");
+		expect(bot("Norm").folders ?? []).toEqual([]);
+		expect(await call("Norm", "folder_open", { path: shared, why: "To read the plan" }, "once")).toContain("Open at");
+		expect(await run(`cat ${plan}; ls`)).toMatch(/the plan[\s\S]*installed-before/);
+		await run(`echo changed > ${plan}`);
+		expect(fs.readFileSync(plan, "utf8")).toBe("the plan");
+		await client.ask("folders", { bot: "norm", keep: [] });
+		expect(await run(`cat ${plan}`)).not.toContain("the plan");
+	}, 120_000);
+
+	test("settings and keys stay closed even after a yes", async () => {
+		for (const folder of ["~", "~/.ssh", "/etc", "/", root(), path.dirname(os.homedir())]) {
+			if (!fs.existsSync(folder.replace("~", os.homedir()))) continue;
+			expect(await call("Norm", "folder_open", { path: folder, why: "x" }, "once")).not.toContain("Open at");
+		}
+		fs.symlinkSync(os.homedir(), path.join(shared, "way-out"));
+		expect(await call("Norm", "folder_open", { path: path.join(shared, "way-out"), why: "x" }, "once")).not.toContain("Open at");
+		expect(bot("Norm").folders ?? []).toEqual([]);
+	}, 60_000);
+
+	test("results leave after a yes, whole, and never through a link", async () => {
+		const to = path.join(shared, "result.txt");
+		await run("echo done > result.txt; ln -sf /etc/hosts out; mkdir -p d; ln -sfn / d/root");
+		expect(await call("Norm", "deliver", { from: "result.txt", to }, "deny")).not.toContain("It is at");
+		expect(fs.existsSync(to)).toBe(false);
+		expect(await call("Norm", "deliver", { from: "~/result.txt", to }, "once")).toContain("It is at");
+		expect(fs.readFileSync(to, "utf8")).toBe("done\n");
+		expect(await call("Norm", "deliver", { from: "result.txt", to }, "once")).toContain("already there");
+		for (const from of ["out", "d/root/etc/hosts", "../SOUL.md", "/etc/hosts"]) expect(await call("Norm", "deliver", { from, to: path.join(shared, "no.txt") }, "once")).not.toContain("It is at");
+		expect(fs.readdirSync(shared).sort()).toEqual(["plan.txt", "result.txt", "way-out"]);
+	}, 60_000);
+
+	test("a photo it opens loses its hidden data there too", async () => {
+		const from = model.images.length;
+		fs.writeFileSync(path.join(files(), "home.jpg"), await jpeg());
+		await call("Norm", "read", { path: "home.jpg" });
+		const got = model.images.slice(from).flat();
+		expect(got.length).toBeGreaterThan(0);
+		expect(got.flatMap(marksIn)).toEqual([]);
+	});
+
+	test("a secret works there and is not in what it prints", async () => {
+		const id = await client.ask("secret", { value: "sk-proj-Mn4Bv7Cx1Za8Sd5Fg2Hj9Kl3Qw6Er0Ty", keep: {} });
+		expect(await run(`printf %s @s:${id} | tee key.txt`)).toMatch(/\$\$.+\$\$/);
+		expect(fs.readFileSync(path.join(files(), "key.txt"), "utf8")).toStartWith("sk-proj-");
+		expect(model.bodies.filter(body => body.includes("sk-proj-Mn4"))).toEqual([]);
+	});
+
+	test("stopping it stops what it runs", async () => {
+		await client.ask("send", { to: "norm", text: `do bash {"command":"while :; do date +%s%N > beat; sleep 0.1; done"}` });
+		const beat = path.join(files(), "beat");
+		await until("beating", () => fs.existsSync(beat));
+		await client.ask("stop", { to: "norm" });
+		await until("rests", () => bot("Norm").state === "ready");
+		await Bun.sleep(2500);
+		const last = fs.readFileSync(beat, "utf8");
+		await Bun.sleep(600);
+		expect(fs.readFileSync(beat, "utf8")).toBe(last);
+	}, 30_000);
+
+	test("a read-only bot works in its space but changes nothing of the user's", async () => {
+		await client.ask("edit", { bot: "norm", access: "read" });
+		expect(await run("echo fine")).toContain("fine");
+		expect(await call("Norm", "folder_open", { path: shared, write: true, why: "x" }, "once")).toContain("read only");
+		const from = model.seen.length;
+		await client.ask("send", { to: "norm", text: `do deliver ${JSON.stringify({ from: "result.txt", to: path.join(shared, "ro.txt") })}` });
+		await until("refused", () => model.seen.length >= from + 2 && bot("Norm").state === "ready");
+		expect(fs.existsSync(path.join(shared, "ro.txt"))).toBe(false);
+		await client.ask("edit", { bot: "norm", access: "ask" });
+	}, 60_000);
+
+	test("it moves to the computer after a yes, goes on there, and asks from then on", async () => {
+		const from = model.seen.length;
+		await client.ask("send", { to: "norm", text: `do space_move {"to":"computer","why":"To fix the printer"}` });
+		await client.ask("answer", { ask: (await asks("Norm")).id, value: "once" });
+		await until("woken there", () => model.seen.slice(from).some(text => text.includes("You have moved")));
+		await until("rests", () => bot("Norm").state === "ready");
+		expect(bot("Norm").place).toBe("computer");
+		await client.ask("send", { to: "norm", text: `do bash {"command":"touch ${shared}/asked"}` });
+		await client.ask("answer", { ask: (await asks("Norm")).id, value: "deny" });
+		await until("rests", () => bot("Norm").state === "ready");
+		expect(fs.existsSync(path.join(shared, "asked"))).toBe(false);
+		await client.ask("edit", { bot: "norm", place: "space" });
+		expect(await run("cat a.txt")).toContain("42");
+	}, 60_000);
+
+	test("the macOS sandbox keeps the same promises", async () => {
+		if (process.platform !== "darwin") return;
+		const space = new Space({ id: "sandboxed", name: "S", role: "", access: "ask", place: "space", unread: 0, box: { kind: "sandbox" }, folders: [{ path: shared, write: false }] }, () => {});
+		const sh = async (command: string) => {
+			const { out, err } = await space.exec(["bash", "-c", command]);
+			return out.toString() + err;
+		};
+		expect(await sh("echo hi > x; cat ~/x; pwd")).toContain(`hi\n${space.home}`);
+		expect(await sh(`cat ${mine}; ln -sf ${mine} l; cat l`)).not.toContain(marker);
+		expect(await sh(`cat ${shared}/plan.txt`)).toBe("the plan");
+		await sh(`echo no > ${shared}/plan.txt; touch ${dir}/escaped`);
+		expect(fs.readFileSync(path.join(shared, "plan.txt"), "utf8")).toBe("the plan");
+		expect(fs.existsSync(path.join(dir, "escaped"))).toBe(false);
+		const line = Bun.spawnSync(["/bin/sh", "-c", await space.line("echo it\\'s $((1+1)); exit 4")]);
+		expect([line.stdout.toString(), line.exitCode]).toEqual(["it's 2\n", 4]);
+	}, 30_000);
 });
