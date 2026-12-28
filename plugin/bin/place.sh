@@ -196,7 +196,7 @@ D=$(cd "$1" && pwd -P); ID=$2; shift 2
 case $verb in
 kind) known || choose || exit; printf '%s\t%s\n' "$KIND" "$NAME" ;;
 make) known || choose || exit; ensure || exit; printf '%s\t%s\n' "$KIND" "$NAME" ;;
-remake) (known || choose) && ensure ;;
+remake) known || choose || exit; ensure ;;
 drop) known && [ "$KIND" = container ] && up && { engine rm -f "$(box)"; engine rmi "$(image)"; } >/dev/null 2>&1; rm -f "$D/kind" "$D/box"; true ;;
 exec)
 	known || choose || exit; ensure || exit
