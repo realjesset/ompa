@@ -8,6 +8,8 @@
 
 <sub>A real run on a small demo project, sped up.</sub>
 
+**ompa creates ompa.** Everything here is self-made by ompa's own AI agent.
+
 - [Install](#install)
 - [What it does](#what-it-does)
 - [Keys and commands](#keys-and-commands)

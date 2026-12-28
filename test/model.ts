@@ -1,0 +1,72 @@
+/**
+ * A model that does as it is told, for tests: an OpenAI-compatible server. The last message decides:
+ * `do <tool> <json>` calls the tool, `say <text>` answers with the text, `slow <ms> <text>` streams it with
+ * pauses, `fail` is refused. After a tool result it answers "done: <result>".
+ */
+type Part = { type: string; text?: string };
+type Message = { role: string; content: string | Part[] | null };
+
+const textOf = (content: Message["content"]): string => (typeof content === "string" ? content : (content ?? []).flatMap(p => (p.text ? [p.text] : [])).join("\n"));
+
+export interface FakeModel {
+	port: number;
+	/** The texts of every request's last message, in order. */
+	seen: string[];
+	/** The system prompts it was sent. */
+	systems: string[];
+	tools: string[][];
+	stop(): void;
+}
+
+export function fakeModel(): FakeModel {
+	const seen: string[] = [];
+	const systems: string[] = [];
+	const tools: string[][] = [];
+	const server = Bun.serve({
+		port: 0,
+		hostname: "127.0.0.1",
+		idleTimeout: 60,
+		async fetch(request) {
+			if (request.method !== "POST") return new Response("{}", { status: 404 });
+			const body = (await request.json()) as { messages: Message[]; tools?: { function: { name: string } }[] };
+			const last = body.messages.findLast(message => message.role === "user" || message.role === "tool");
+			const text = textOf(last?.content ?? "");
+			seen.push(text);
+			systems.push(body.messages.flatMap(m => (m.role === "system" || m.role === "developer" ? [textOf(m.content)] : [])).join("\n"));
+			tools.push((body.tools ?? []).map(tool => tool.function.name));
+			const order = [...text.matchAll(/^(?:[\w ]+: )?(?:@[\w-]+ )?(do (\w+) (.+)|say ([^\n]+)|slow (\d+) (.+)|fail)$/gm)].at(-1);
+			if (last?.role !== "tool" && order?.[1] === "fail") return Response.json({ error: { message: "refused by the test", type: "invalid_request_error" } }, { status: 400 });
+			const encoder = new TextEncoder();
+			const event = (delta: object, finish: string | null = null) =>
+				encoder.encode(`data: ${JSON.stringify({ id: "x", object: "chat.completion.chunk", created: 0, model: "echo", choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`);
+			return new Response(
+				new ReadableStream({
+					async start(out) {
+						try {
+							if (last?.role === "tool") {
+								out.enqueue(event({ role: "assistant", content: `done: ${text.slice(0, 200)}` }));
+								out.enqueue(event({}, "stop"));
+							} else if (order?.[2]) {
+								out.enqueue(event({ role: "assistant", tool_calls: [{ index: 0, id: `call_${seen.length}`, type: "function", function: { name: order[2], arguments: order[3] } }] }));
+								out.enqueue(event({}, "tool_calls"));
+							} else if (order?.[5]) {
+								for (const word of (order[6] ?? "").split(" ")) {
+									out.enqueue(event({ role: "assistant", content: `${word} ` }));
+									await Bun.sleep(Number(order[5]));
+								}
+								out.enqueue(event({}, "stop"));
+							} else {
+								out.enqueue(event({ role: "assistant", content: order?.[4] ?? "ok" }));
+								out.enqueue(event({}, "stop"));
+							}
+							out.enqueue(encoder.encode("data: [DONE]\n\n"));
+							out.close();
+						} catch {} // the caller hung up
+					},
+				}),
+				{ headers: { "content-type": "text/event-stream" } },
+			);
+		},
+	});
+	return { port: server.port ?? 0, seen, systems, tools, stop: () => void server.stop(true) };
+}
