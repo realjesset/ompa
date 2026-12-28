@@ -179,23 +179,16 @@ export class BotSession {
 			approve: async (prompt, options): Promise<ExtensionApprovalAnswer> => {
 				// A bot that may only look is refused at once; its prompt says so too.
 				if (this.spec.access === "read") return "deny";
-				const [head = "", ...detail] = prompt.full.split("\n");
-				const tool = /^Allow tool: (.+)$/.exec(head)?.[1];
-				const value = await ask(
-					{
-						kind: "approval",
-						title: tool ? `${this.spec.name} wants to ${WANTS[tool] ?? `use ${tool}`}` : head,
-						detail: detail.join("\n"),
-						...(prompt.session ? { session: prompt.session } : {}),
-					},
-					{ signal: options?.signal, toolCallId: options?.toolCallId },
-				);
-				return value === "once" || (value === "session" && prompt.session) ? value : "deny";
+				const tool = /^Allow tool: (.+)$/m.exec(prompt.full)?.[1];
+				const title = tool ? `${this.spec.name} wants to ${WANTS[tool] ?? `use ${tool}`}` : `${this.spec.name} needs your OK`;
+				const value = await ask({ kind: "approval", title, prompt }, { signal: options?.signal, toolCallId: options?.toolCallId });
+				// omp takes only an answer its prompt offers; anything else is a no there.
+				return (value ?? "deny") as ExtensionApprovalAnswer;
 			},
 			formDialog: async (html, options) => ((await ask({ kind: "form", html }, { signal: options?.signal })) ?? undefined) as ExtensionFormDialogResult | undefined,
 			select: async (title, options, dialog) => {
 				const labels = options.map(option => (typeof option === "string" ? option : option.label));
-				const value = await ask({ kind: "select", title, options: labels }, { signal: dialog?.signal });
+				const value = await ask({ kind: "select", title, options }, { signal: dialog?.signal });
 				return typeof value === "string" && labels.includes(value) ? value : undefined;
 			},
 			confirm: async (title, message, dialog) => (await ask({ kind: "confirm", title, message }, { signal: dialog?.signal })) === true,

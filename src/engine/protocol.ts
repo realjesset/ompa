@@ -3,11 +3,11 @@
  * Messages of a bot are omp's own session entries and events, untouched, so a screen can draw them
  * with omp's components.
  */
-import type { SessionEntry } from "@oh-my-pi/pi-coding-agent";
+import type { ExtensionApprovalPrompt, ExtensionUIContext, SessionEntry } from "@oh-my-pi/pi-coding-agent";
 import type { ImageContent } from "@oh-my-pi/pi-ai";
 
 /** Raised when an older screen could misread the engine. The engine restarts itself for a newer screen. */
-export const PROTOCOL = 1;
+export const PROTOCOL = 2;
 
 /** What a bot may do without asking. */
 export type Access = "ask" | "read" | "full";
@@ -48,11 +48,11 @@ export interface RoutineSpec {
 	last?: number;
 }
 
-/** Something a bot can't go on without. `body` maps onto omp's own dialogs. */
+/** Something a bot can't go on without: what omp gave its own dialog, whole, so the screen can hand it to that dialog. */
 export type AskBody =
-	| { kind: "approval"; title: string; detail: string; session?: string }
+	| { kind: "approval"; title: string; prompt: ExtensionApprovalPrompt }
 	| { kind: "form"; html: string }
-	| { kind: "select"; title: string; options: string[] }
+	| { kind: "select"; title: string; options: Parameters<ExtensionUIContext["select"]>[1] }
 	| { kind: "confirm"; title: string; message: string }
 	| { kind: "input"; title: string; placeholder?: string; secret?: boolean };
 
@@ -65,7 +65,7 @@ export interface Ask {
 	toolCallId?: string;
 }
 
-/** An approval takes `once`, `session` or `deny`; the others what omp's dialog returns, `null` when closed. */
+/** What omp's dialog returned; `null` when closed. */
 export type AskAnswer = unknown;
 
 export interface BotView extends Omit<BotSpec, "sessionFile"> {

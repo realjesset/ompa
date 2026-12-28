@@ -1,8 +1,11 @@
 /** @jsxImportSource @oh-my-pi/pi-tui */
 /** Puts the screen and the strip into omp, and omp's dialogs in front of them. */
-import type { ExtensionContext, ExtensionFormDialogResult, Settings } from "@oh-my-pi/pi-coding-agent";
+import type { ExtensionApprovalPrompt, ExtensionContext, ExtensionFormDialogResult, Settings } from "@oh-my-pi/pi-coding-agent";
+import { getKeybindings } from "@oh-my-pi/pi-coding-agent/config/keybindings/keybindings";
 import { lookup } from "@oh-my-pi/pi-coding-agent/config/registry";
+import { presentApproval } from "@oh-my-pi/pi-coding-agent/tools/approval";
 import { readImageFromClipboard } from "@oh-my-pi/pi-coding-agent/utils/clipboard";
+import type { KeyEvent } from "@oh-my-pi/pi-tui";
 import { decodeInput } from "@oh-my-pi/pi-tui/driver/input/decoder";
 import type { Access, Ask, AskAnswer } from "../engine/protocol";
 import type { Model } from "./model";
@@ -10,24 +13,56 @@ import { type Dialog, Screen } from "./screen";
 
 const escape = (text: string): string => text.replace(/[&<>"]/g, char => `&#${char.charCodeAt(0)};`);
 
-/** omp's form. There, Esc first hands the keys to the composer; here one Esc leads back to the bots. */
-async function form(ctx: ExtensionContext, html: string): Promise<ExtensionFormDialogResult | undefined> {
+/** Shows one of omp's dialogs until it is answered or a key is `taken`, which closes it. `undefined`: closed that way. */
+async function until<T>(ctx: ExtensionContext, taken: (key: KeyEvent) => boolean, show: (signal: AbortSignal) => Promise<T> | undefined): Promise<T | undefined> {
 	const closed = new AbortController();
 	const stop = ctx.ui.onTerminalInput(data => {
-		if (!decodeInput(data, { kitty: data.endsWith("u") }).some(event => event.type === "key" && event.key.id === "escape" && event.key.kind !== "release")) return undefined;
+		if (!decodeInput(data, { kitty: data.endsWith("u") }).some(event => event.type === "key" && event.key.kind !== "release" && taken(event.key))) return undefined;
 		closed.abort();
 		return { consume: true };
 	});
 	try {
-		const result = await ctx.ui.formDialog?.(html, { signal: closed.signal });
+		const result = await show(closed.signal);
 		return closed.signal.aborted ? undefined : result;
 	} finally {
 		stop();
 	}
 }
 
-/** Asks what a bot asked, with the dialog omp would have used. `undefined`: closed, so it stays open. */
-async function put(ctx: ExtensionContext, { body }: Ask, name: string): Promise<AskAnswer | undefined> {
+/** omp's form. There, Esc first hands the keys to the composer; here one Esc leads back to the bots. */
+function form(ctx: ExtensionContext, html: string): Promise<ExtensionFormDialogResult | undefined> {
+	return until(ctx, key => key.id === "escape", signal => ctx.ui.formDialog?.(html, { signal }));
+}
+
+/**
+ * omp's approval dialog. What is typed there lands in omp's composer, and sending it denies the call and goes
+ * to omp's own chat; here it denies and goes to the bot. With a draft of the user's already in that composer,
+ * omp's select asks instead, which leaves the draft alone.
+ */
+async function approve(ctx: ExtensionContext, model: Model, settings: Settings, ask: Ask, prompt: ExtensionApprovalPrompt, name: string): Promise<AskAnswer | undefined> {
+	const { ui } = ctx;
+	const from = (text: string): string => text.replace(/\n|$/, end => `\nOrigin: ${name}${end}`);
+	const named = { ...prompt, full: from(prompt.full), compact: from(prompt.compact) };
+	if (ui.getEditorText()) return presentApproval({ select: (...args) => ui.select(...args) }, named);
+	const strict = lookup("tools.approvalKeys")?.get(settings) === "strict";
+	const sends = (key: KeyEvent): boolean => !strict && ui.getEditorText().trim() !== "" && getKeybindings().matches(key, "tui.input.submit");
+	const answer = await until(ctx, sends, signal => presentApproval(ui, named, signal));
+	const typed = ui.getEditorText();
+	if (typed) ui.setEditorText("");
+	if (answer !== undefined) {
+		// Typed but not sent: it stays a draft, in the bot's chat.
+		if (typed) model.draft.set({ text: typed, cursor: typed.length });
+		return answer;
+	}
+	await model.answer(ask, "deny");
+	await model.run(model.link.ask("send", { to: ask.bot, text: typed.trim() }));
+	return undefined;
+}
+
+/** Asks what a bot asked, with the dialog omp would have used. `undefined`: nothing to answer, it was closed or has its answer. */
+async function put(ctx: ExtensionContext, model: Model, settings: Settings, ask: Ask): Promise<AskAnswer | undefined> {
+	const { body } = ask;
+	const name = model.chat?.name ?? "A bot";
 	const { ui } = ctx;
 	switch (body.kind) {
 		case "form":
@@ -41,7 +76,7 @@ async function put(ctx: ExtensionContext, { body }: Ask, name: string): Promise<
 		case "input":
 			return ui.input(body.title, body.placeholder, { secret: body.secret });
 		case "approval":
-			return undefined;
+			return approve(ctx, model, settings, ask, body.prompt, name);
 	}
 }
 
@@ -109,7 +144,7 @@ export async function showScreen(ctx: ExtensionContext, model: Model, settings: 
 		}
 		const ask = model.ask;
 		if (!ask) continue;
-		const value = await put(ctx, ask, model.chat?.name ?? "A bot");
+		const value = await put(ctx, model, settings, ask);
 		if (value !== undefined) await model.answer(ask, value);
 	}
 }

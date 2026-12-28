@@ -295,16 +295,14 @@ function paintAsk(node: UiNode, cx: PaintContext): Painted {
 	const title = body.kind === "form" ? (asked.length === 1 ? (asked[0] ?? "") : `${asked.length || "Some"} questions for you`) : body.title;
 	const lines =
 		body.kind === "approval"
-			? body.detail.split("\n").flatMap(line => wrap(line.replaceAll("\t", "  "), inner).map(row => (/^\+(?!\+\+)/.test(line) ? theme.fg("toolDiffAdded", row) : /^-(?!--)/.test(line) ? theme.fg("toolDiffRemoved", row) : row)))
+			? body.prompt.full.split("\n").slice(1).flatMap(line => wrap(line.replaceAll("\t", "  "), inner))
 			: body.kind === "confirm"
 				? wrap(body.message, inner)
 				: body.kind === "select"
-					? body.options.map(option => dim(theme, option))
+					? body.options.map(option => dim(theme, typeof option === "string" ? option : option.label))
 					: asked.length > 1
 						? asked.flatMap(question => wrap(question, inner))
 						: [];
-	const key = (name: string, text: string, first = false): string => (first ? theme.fg("accent", `\x1b[7m ${name} ${text} \x1b[27m`) : `${bold(name)} ${dim(theme, text)}`);
-	const keys = body.kind === "approval" ? [key("y", "Allow once", true), ...(body.session ? [key("a", body.session)] : []), key("n", "No")] : [key("enter", "Answer", true)];
 	const room = Math.max(1, (cx.height ?? 20) - 4);
 	const cut = !model.expanded() && lines.length > room;
 	const shown = cut ? [...lines.slice(0, room - 1), dim(theme, `… ${lines.length - room + 1} more lines, ctrl+o shows them`)] : lines;
@@ -314,7 +312,7 @@ function paintAsk(node: UiNode, cx: PaintContext): Painted {
 			edge(`${box.topLeft}${box.horizontal.repeat(width - 2)}${box.topRight}`),
 			row(bold(truncate(title, inner))),
 			...shown.map(row),
-			row(keys.join("   ")),
+			row(theme.fg("accent", `\x1b[7m enter ${body.kind === "approval" ? "Decide" : "Answer"} \x1b[27m`)),
 			edge(`${box.bottomLeft}${box.horizontal.repeat(width - 2)}${box.bottomRight}`),
 		],
 	};

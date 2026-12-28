@@ -111,7 +111,7 @@ const team: TeamView = {
 		bot("foreman", "Foreman", "Runs the team", { line: "Herald is on it. Wait at expiry, before and after", at: ago(3), access: "full" }),
 		bot("patch", "Patch", "Fixes bugs", {
 			state: "needs", at: ago(1),
-			asks: [{ id: "a1", bot: "patch", at: ago(1), body: { kind: "approval", title: "Patch wants to run a command", detail: "git push -u origin fix/refresh-race\n\nin ~/code/shop", session: "Allow git push for this session" } }],
+			asks: [{ id: "a1", bot: "patch", at: ago(1), body: { kind: "approval", title: "Patch wants to run a command", prompt: { full: "Allow tool: bash\nCommand: git push -u origin fix/refresh-race", compact: "Allow tool: bash\nCommand: git push -u origin fix/refresh-race", shellCommand: "git push -u origin fix/refresh-race", session: "Approve git push for this session" } } }],
 		}),
 		bot("scout", "Scout", "Researches, reads the docs", { state: "working", access: "read", at: ago(1), runs: "gemini-4-neon" }),
 		bot("herald", "Herald", "Writes release notes", {

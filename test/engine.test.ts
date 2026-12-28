@@ -247,11 +247,9 @@ describe("between bots", () => {
 		await client.ask("send", { to: "foreman", text: `do bot_create ${JSON.stringify({ bots })}` });
 		const ask = await asks("Foreman");
 		// All of what is allowed, and in words.
-		expect(ask.body).toEqual({
-			kind: "approval",
-			title: "Foreman wants to add bots",
-			detail: "Herald: Writes release notes\n  Character: Short and dry\nReview: Looks for security holes (read only)",
-		});
+		if (ask.body.kind !== "approval") throw new Error("Not an approval");
+		expect(ask.body.title).toBe("Foreman wants to add bots");
+		expect(ask.body.prompt.full).toEndWith("\nHerald: Writes release notes\n  Character: Short and dry\nReview: Looks for security holes (read only)");
 		expect(team.bots.length).toBe(3);
 		await client.ask("answer", { ask: ask.id, value: "once" });
 		await until("added", () => team.bots.length === 5);

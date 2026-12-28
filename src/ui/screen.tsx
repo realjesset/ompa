@@ -245,7 +245,7 @@ export function Screen(options: ScreenOptions): JSXNode {
 			case "enter": {
 				if (inList) return model.list.set(false), true;
 				const ask = model.ask;
-				if (ask && empty && ask.body.kind !== "approval") return options.dialog("ask"), true;
+				if (ask && empty) return options.dialog("ask"), true;
 				const text = model.draft.peek().text.trim();
 				if (text === "/soul" || text === "/group") {
 					model.draft.set({ text: "", cursor: 0 });
@@ -256,11 +256,6 @@ export function Screen(options: ScreenOptions): JSXNode {
 		}
 		if (inList) return true;
 		if (model.sel.peek() === ROUTINES) return onRoutines(key) || true;
-		const ask = model.ask;
-		if (empty && ask?.body.kind === "approval") {
-			const value = key.id === "y" ? "once" : key.id === "n" ? "deny" : key.id === "a" && ask.body.session ? "session" : undefined;
-			if (value) return void model.answer(ask, value), true;
-		}
 		return type((widget, cx) => widget.key?.(field!, key, cx));
 	};
 
