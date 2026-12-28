@@ -57,6 +57,8 @@ export class Server {
 		server.listen(file, resolve);
 		await promise;
 		fs.chmodSync(file, 0o600);
+		// For `connect.sh`, which can't work out the path of a deep folder's socket.
+		fs.writeFileSync(path.join(root(), "engine.addr"), file, { mode: 0o600 });
 		return true;
 	}
 

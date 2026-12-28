@@ -2,6 +2,8 @@
 import { afterAll, expect, setDefaultTimeout, test } from "bun:test";
 import * as fs from "node:fs";
 import * as path from "node:path";
+import manifest from "../package.json";
+import tern from "../plugin/plugin.toml";
 import { fakeModel } from "./model";
 
 setDefaultTimeout(150_000);
@@ -78,4 +80,18 @@ test("outlives its terminal, is shared, and ends by itself", async () => {
 	const [next, entries] = JSON.parse(again) as [number, number];
 	expect(next).not.toBe(pid);
 	expect(entries).toBe(2);
+	// A screen that isn't omp's, over a pipe, finds that same engine.
+	const pipe = Bun.spawn(["/bin/sh", path.join(import.meta.dir, "../src/connect.sh")], { env, stdin: "pipe", stdout: "pipe", stderr: "inherit" });
+	pipe.stdin.write(`${JSON.stringify({ id: 1, op: "hello", params: { protocol: 1, build: "t" } })}\n`);
+	pipe.stdin.flush();
+	let said = "";
+	const decoder = new TextDecoder();
+	for await (const chunk of pipe.stdout) if ((said += decoder.decode(chunk, { stream: true })).includes("\n")) break;
+	pipe.kill();
+	expect(JSON.parse(said.split("\n")[0] ?? "").result.pid).toBe(next);
+});
+
+// The Tern half puts ompa into omp when that is the older one: apart, it would do so at every start.
+test("both halves are the same version", () => {
+	expect(tern.version).toBe(manifest.version);
 });
