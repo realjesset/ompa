@@ -6,6 +6,7 @@
 import type { ExtensionApprovalPrompt, ExtensionUIContext, SessionEntry } from "@oh-my-pi/pi-coding-agent";
 import type { ImageContent } from "@oh-my-pi/pi-ai";
 import type { Block } from "../ui/blocks";
+import type { Learned } from "./learn";
 
 /** Raised when an older screen could misread the engine. The engine restarts itself for a newer screen. */
 export const PROTOCOL = 3;
@@ -156,6 +157,8 @@ export interface Ops {
 	edit: [{ bot: string; role?: string; model?: string | null; effort?: string | null; access?: Access; place?: Place }, null];
 	/** Closes every folder of the user's to the bot but these. */
 	folders: [{ bot: string; keep: string[] }, null];
+	/** What the team has learned, without `forget`, which are gone for good. */
+	learned: [{ forget?: { kind: Learned["kind"]; name: string }[] }, Learned[]];
 	/** The names of the user's saved secrets. */
 	secrets: [Record<string, never>, string[]];
 	/** The id `value` is known by. Without one, `keep` keeps it: under a name for good, or until the engine ends. */

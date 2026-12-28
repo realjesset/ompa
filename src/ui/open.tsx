@@ -128,6 +128,20 @@ async function folders(ctx: ExtensionContext, model: Model): Promise<void> {
 	await model.run(model.link.ask("folders", { bot: chat.id, keep: [keep ?? []].flat() }));
 }
 
+async function learned(ctx: ExtensionContext, model: Model): Promise<void> {
+	const items = await model.run(model.link.ask("learned", {}));
+	if (!items) return;
+	if (!items.length) return model.notice.set("Your bots have not learned anything yet. They save what helps as they work");
+	const answers = await form(ctx, `<form><fieldset><legend>What your bots learned. Untick what they should forget</legend>${items
+		.map(({ kind, name, about, by }, i) => `<label><input type="checkbox" name="keep" value="${i}" checked> ${escape(name)} (${kind}, by ${escape(by)}): ${escape(about)}</label>`)
+		.join("")}</fieldset></form>`);
+	if (!answers) return;
+	const { keep } = (answers.data ?? {}) as { keep?: string | string[] };
+	const kept = new Set([keep ?? []].flat());
+	const forget = items.filter((_item, i) => !kept.has(String(i))).map(({ kind, name }) => ({ kind, name }));
+	if (forget.length) await model.run(model.link.ask("learned", { forget }));
+}
+
 const HIDE = "Hide it from the model";
 const SAVE = "Hide it, and save it under a name";
 const PLAIN = "Not a secret, paste it as text";
@@ -207,7 +221,7 @@ export async function showScreen(ctx: ExtensionContext, model: Model, settings: 
 		);
 		if (!what) return;
 		if (what !== "ask") {
-			await { bot: newBot, group: newGroup, soul, folders, secret }[what](ctx, model);
+			await { bot: newBot, group: newGroup, soul, folders, learned, secret }[what](ctx, model);
 			continue;
 		}
 		const ask = model.ask;

@@ -24,10 +24,11 @@ const OMPS = /^(local|skill|help|agent):\/\//;
 const SAFE: Record<string, true> = {
 	bash: true, read: true, write: true, edit: true, browser: true, task: true, space_setup: true, folder_open: true, deliver: true, space_move: true,
 	bots: true, bot_message: true, bot_create: true, group_create: true, routine_add: true, routine_list: true, routine_remove: true,
+	skill_read: true, skill_save: true, tool_save: true, my_tool: true, learned_remove: true,
 	ask: true, todo: true, wait: true, web_search: true, think: true, goal: true, context_notes: true, new_context: true, checkpoint: true, rewind: true,
 };
 /** What a helper has of these. It has no one to ask, so whatever needs the user or speaks for the bot stays with the bot. */
-const HELPERS: Record<string, true> = { bash: true, read: true, write: true, edit: true, browser: true, web_search: true, think: true, todo: true, wait: true, yield: true };
+const HELPERS: Record<string, true> = { skill_read: true, my_tool: true, bash: true, read: true, write: true, edit: true, browser: true, web_search: true, think: true, todo: true, wait: true, yield: true };
 
 const toolsOf = (ctx: ExtensionContext): Record<string, true> => (ctx.agent.kind === "sub" ? HELPERS : SAFE);
 

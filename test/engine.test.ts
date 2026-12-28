@@ -256,6 +256,45 @@ describe("permissions", () => {
 	});
 });
 
+describe("what the team learns", () => {
+	test("a skill one bot saves, another reads, and it is in its instructions", async () => {
+		await add([{ name: "Vanessa", role: "Writes things up" }]);
+		expect(await call("Monogram", "skill_save", { name: "Release Notes!", about: "Before writing\nrelease notes", text: "Lead with what changed." })).toContain("`release-notes`");
+		expect(await call("Vanessa", "skill_read", { name: "release-notes" })).toBe("Lead with what changed.");
+		expect(model.systems.at(-1)).toContain("- `release-notes`: Before writing release notes");
+		expect(await call("Vanessa", "skill_read", { name: "../../team" })).toContain("There is no skill called");
+	});
+
+	test("a tool shows its script and asks on the user's computer, and gets its input whole", async () => {
+		const script = 'printf "%s|" "$IN_WHO" "$IN_COUNT"; pwd';
+		expect(await call("Monogram", "tool_save", { name: "greet", about: "Greets", input: [{ name: "who", about: "a name" }, { name: "count", about: "a number" }], script })).toContain("`greet`");
+		await client.ask("send", { to: "vanessa", text: `do my_tool ${JSON.stringify({ name: "greet", input: { who: "$(id) it's \"me\"", count: 2 } })}` });
+		const ask = await asks("Vanessa");
+		expect(ask.body.kind === "approval" && ask.body.prompt.full).toContain(script);
+		await client.ask("answer", { ask: ask.id, value: "once" });
+		await until("rested", () => bot("Vanessa").state === "ready");
+		expect(model.seen.at(-1)).toBe(`$(id) it's "me"|2|${botHome("vanessa")}`);
+	});
+
+	test("even a bot with full access asks before it runs one there", async () => {
+		await client.ask("edit", { bot: "vanessa", access: "full" });
+		expect(await call("Vanessa", "my_tool", { name: "greet" }, "deny")).not.toContain(botHome("vanessa"));
+	});
+
+	test("a failing tool says so, and an input it doesn't have is refused", async () => {
+		await call("Monogram", "tool_save", { name: "broken", about: "Fails", script: "echo half; exit 3" });
+		expect(await call("Vanessa", "my_tool", { name: "broken" }, "once")).toMatch(/half\n\[Exit code 3/);
+		expect(await call("Vanessa", "my_tool", { name: "greet", input: { path: "/x" } }, "once")).toContain("no input called path");
+	});
+
+	test("the user sees it all and can have it forgotten", async () => {
+		expect((await client.ask("learned", {})).map(({ kind, name, by }) => `${kind} ${name} ${by}`)).toEqual(["skill release-notes Monogram", "tool greet Monogram", "tool broken Monogram"]);
+		const left = await client.ask("learned", { forget: [{ kind: "tool", name: "broken" }] });
+		expect(left.map(({ name }) => name)).toEqual(["release-notes", "greet"]);
+		await client.ask("remove", { id: "vanessa" });
+	});
+});
+
 describe("between bots", () => {
 	test("a message is answered and the answer wakes the sender", async () => {
 		await add([{ name: "Carl", role: "Fixes bugs" }]);
@@ -609,6 +648,10 @@ describe("in a space of its own", () => {
 		// Where omp looks for settings and git's configuration, nothing of the bot's ever is.
 		expect(fs.readdirSync(botHome("norm"))).toEqual([]);
 	}, 120_000);
+
+	test("a tool another bot made runs in there, without asking", async () => {
+		expect(await call("Norm", "my_tool", { name: "greet", input: { who: "Norm", count: 1 } })).toBe(`Norm|1|${botHome("norm")}`);
+	}, 60_000);
 
 	test("a failing command says so, with all it printed", async () => {
 		expect(await run("echo before; echo wrong >&2; exit 3")).toMatch(/before[\s\S]*wrong[\s\S]*3/);

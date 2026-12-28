@@ -61,6 +61,7 @@ const WANTS: Record<string, string> = {
 	folder_open: "open a folder of yours",
 	deliver: "put something on your computer",
 	space_move: "work somewhere else",
+	my_tool: "run a tool of the team",
 };
 /** What a bot that may only look can still ask for. */
 const LOOKS: Record<string, true> = { folder_open: true, space_move: true };

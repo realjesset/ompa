@@ -35,6 +35,7 @@ const COMMANDS: Choice[] = [
 	{ id: "/folders", label: "/folders", note: "Your folders that are open to it" },
 	{ id: "/soul", label: "/soul", note: "Edit its character" },
 	{ id: "/group", label: "/group", note: "Open a group" },
+	{ id: "/learned", label: "/learned", note: "What your bots learned, to look at or forget" },
 	{ id: "/remove", label: "/remove", note: "Take it off the team" },
 ];
 

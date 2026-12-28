@@ -17,7 +17,9 @@ const PICTURE_ROWS = 24;
 const MOST_STEPS = 3;
 
 /** What omp's own dialogs ask: what `model.ask` holds, or a form of ours. */
-export type Dialog = "ask" | "bot" | "group" | "soul" | "folders" | "secret";
+export type Dialog = "ask" | "bot" | "group" | "soul" | "folders" | "learned" | "secret";
+/** Commands that open one of our own dialogs. */
+const OPENS: Record<string, Dialog> = { "/soul": "soul", "/group": "group", "/folders": "folders", "/learned": "learned" };
 
 export interface ScreenOptions {
 	model: Model;
@@ -291,9 +293,10 @@ export function Screen(options: ScreenOptions): JSXNode {
 					return true;
 				}
 				const text = model.draft.peek().text.trim();
-				if (text === "/soul" || text === "/group" || text === "/folders") {
+				const opens = OPENS[text];
+				if (opens) {
 					model.draft.set({ text: "", cursor: 0 });
-					options.dialog(text === "/soul" ? "soul" : text === "/group" ? "group" : "folders");
+					options.dialog(opens);
 				} else void model.send();
 				return true;
 			}

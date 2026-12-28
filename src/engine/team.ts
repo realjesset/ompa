@@ -7,6 +7,7 @@ import * as path from "node:path";
 import { logger } from "@oh-my-pi/pi-coding-agent";
 import type { ImageContent } from "@oh-my-pi/pi-ai";
 import { guide, MONOGRAM } from "./guide";
+import { Lessons, learnTools } from "./learn";
 import { botDir, root } from "./paths";
 import type {
 	Access, Ask, AskAnswer, AskBody, BotSpec, BotView, MailDetails, News, Place, RoomLine, RoomSpec, RoomView, RoutineSpec, TeamView,
@@ -91,6 +92,7 @@ function fenced(text: string): string {
 export class Team {
 	readonly #bots = new Map<string, Bot>();
 	readonly #rooms = new Map<string, Room>();
+	readonly lessons = new Lessons();
 	#routines: RoutineSpec[] = [];
 	#jobs: Job[] = [];
 	#hops = DEFAULT_HOPS;
@@ -152,9 +154,10 @@ export class Team {
 			tools: pi => {
 				teamTools(pi, this, spec.id, session.seal);
 				moveTool(pi, this, spec.id);
+				learnTools(pi, this.lessons, spec, space, session.seal);
 				if (spec.place === "space") spaceTools(pi, space, this, spec.id);
 			},
-			prompt: () => guide(spec, space.home, readSoul(spec.id), this.roster(spec.id)),
+			prompt: () => guide(spec, space.home, readSoul(spec.id), this.roster(spec.id), this.lessons.list()),
 		});
 		const bot: Bot = { spec, session, space, inbox: [], asks: [], line, at, stale: false };
 		this.#bots.set(spec.id, bot);

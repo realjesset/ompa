@@ -200,6 +200,10 @@ export class Server {
 		soul: ({ bot, text }) => this.team.soul(bot, text),
 		routine: ({ id, ...change }) => this.team.routine(id, change),
 		folders: ({ bot, keep }) => this.team.keepFolders(bot, keep),
+		learned: ({ forget = [] }) => {
+			for (const { kind, name } of forget) this.team.lessons.remove(kind, name);
+			return this.team.lessons.all;
+		},
 		secrets: () => this.team.host.vault.names(),
 		secret: async ({ value, keep }) => (keep ? this.team.host.vault.keep(value, keep.name) : ((await this.team.host.vault.known(value)) ?? null)),
 		hops: ({ most }) => this.team.setHops(most),

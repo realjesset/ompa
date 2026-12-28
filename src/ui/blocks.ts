@@ -203,6 +203,7 @@ export function segments(text: string): Segment[] {
 const LABELS: Record<string, string> = {
 	bash: "Bash", read: "Read", edit: "Edit", write: "Write", grep: "Grep", glob: "Glob", find: "Find", web_search: "Search", task: "Agents", ask: "Asked you", eval: "Eval",
 	todo: "Todo", wait: "Wait", browser: "Browser", space_setup: "Set up space", folder_open: "Open folder", deliver: "Deliver", space_move: "Move",
+	skill_read: "Read skill", skill_save: "Learned", tool_save: "Made a tool", my_tool: "Team tool", learned_remove: "Forgot",
 	bots: "Team", bot_create: "Add bots", group_create: "Open group", routine_add: "Add routine", routine_list: "Routines", routine_remove: "Remove routine",
 };
 export const label = (name: string): string => LABELS[name] ?? name.replace(/^mcp__/, "").replaceAll("_", " ");
