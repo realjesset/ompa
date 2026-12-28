@@ -518,6 +518,15 @@ export class Team {
 		return this.#need(id).session;
 	}
 
+	isRoom(id: string): boolean {
+		return this.#rooms.has(id);
+	}
+
+	/** Nothing the bot does is under way. */
+	resting(id: string): boolean {
+		return !this.#need(id).turn;
+	}
+
 	lines(id: string): readonly RoomLine[] {
 		return this.#needRoom(id).log.lines;
 	}

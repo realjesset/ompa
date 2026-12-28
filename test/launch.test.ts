@@ -84,9 +84,14 @@ test("outlives its terminal, is shared, and ends by itself", async () => {
 	const pipe = Bun.spawn(["/bin/sh", path.join(import.meta.dir, "../src/connect.sh")], { env, stdin: "pipe", stdout: "pipe", stderr: "inherit" });
 	pipe.stdin.write(`${JSON.stringify({ id: 1, op: "hello", params: { protocol: 1, build: "t" } })}\n`);
 	pipe.stdin.flush();
-	let said = "";
+	const reader = pipe.stdout.getReader();
 	const decoder = new TextDecoder();
-	for await (const chunk of pipe.stdout) if ((said += decoder.decode(chunk, { stream: true })).includes("\n")) break;
+	let said = "";
+	while (!said.includes("\n")) {
+		const { value, done } = await reader.read();
+		if (done) break;
+		said += decoder.decode(value, { stream: true });
+	}
 	pipe.kill();
 	expect(JSON.parse(said.split("\n")[0] ?? "").result.pid).toBe(next);
 });

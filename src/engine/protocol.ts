@@ -5,6 +5,7 @@
  */
 import type { ExtensionApprovalPrompt, ExtensionUIContext, SessionEntry } from "@oh-my-pi/pi-coding-agent";
 import type { ImageContent } from "@oh-my-pi/pi-ai";
+import type { Block } from "../ui/blocks";
 
 /** Raised when an older screen could misread the engine. The engine restarts itself for a newer screen. */
 export const PROTOCOL = 3;
@@ -144,8 +145,10 @@ export interface Ops {
 	send: [{ to: string; text: string; images?: ImageContent[] }, null];
 	stop: [{ to: string }, null];
 	answer: [{ ask: string; value: AskAnswer }, boolean];
-	/** Streams one chat to this connection (`null`: none) and marks it read. */
-	watch: [{ to: string | null }, null];
+	/** Streams one chat to this connection (`null`: none) and marks it read. `blocks`: as `feed` news instead of omp's entries. */
+	watch: [{ to: string | null; blocks?: boolean }, null];
+	/** Has the feed of the watched chat start further back. */
+	earlier: [{ to: string }, null];
 	history: [{ to: string; before?: string; limit?: number }, Page<SessionEntry>];
 	lines: [{ to: string; before?: string; limit?: number }, Page<RoomLine>];
 	createBots: [{ bots: { name: string; role: string; voice?: string; model?: string; effort?: string; access?: Access; place?: Place }[] }, string[]];
@@ -170,6 +173,15 @@ export type Op = keyof Ops;
 export type Request = { [K in Op]: { id: number; op: K; params: Ops[K][0] } }[Op];
 export type Reply = { id: number; ok: true; result: unknown } | { id: number; ok: false; error: string };
 
+/** A chat as blocks: it has `total`, the screen has those from `lo` on, and `items` are new or changed. See `feed.ts`. */
+export interface FeedNews {
+	ev: "feed";
+	chat: string;
+	lo: number;
+	total: number;
+	items: { i: number; block: Block }[];
+}
+
 /** What the engine tells without being asked. `entry`, `partial`, `tool` and `line` go to those who watch the chat. */
 export type News =
 	| { ev: "team"; team: TeamView }
@@ -178,5 +190,6 @@ export type News =
 	| { ev: "partial"; bot: string; message: unknown }
 	| { ev: "tool"; bot: string; id: string; result: unknown; done: boolean }
 	| { ev: "line"; room: string; line: RoomLine }
+	| FeedNews
 	/** Worth telling the user wherever they are. */
 	| { ev: "tell"; what: "needs" | "done" | "routine"; id: string; text: string };

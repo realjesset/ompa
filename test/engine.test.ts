@@ -7,7 +7,7 @@ import type { Subprocess } from "bun";
 import type { Client as ClientType } from "../src/client";
 import type { BotView, News, Ops, TeamView } from "../src/engine/protocol";
 import { fakeModel } from "./model";
-import { blocksOf } from "../src/ui/blocks";
+import { type Block, blocksOf, roomBlocks } from "../src/ui/blocks";
 import { jpeg, marksIn, png } from "./photo";
 
 setDefaultTimeout(20_000);
@@ -83,6 +83,24 @@ const call = async (name: string, tool: string, args: object, answer?: string): 
 	return model.seen[from + 1] ?? "";
 };
 const texts = async (to: string) => JSON.stringify((await client.ask("history", { to })).items);
+/** What ompa in Tern has of a chat, from the feed alone. */
+class Tern {
+	from = news.length;
+	#chat = "";
+	open(chat: string): Promise<null> {
+		this.#chat = chat;
+		return client.ask("watch", { to: chat, blocks: true });
+	}
+	get blocks(): Block[] {
+		const out: Block[] = [];
+		for (const item of news.slice(this.from)) {
+			if (item.ev !== "feed" || item.chat !== this.#chat) continue;
+			out.length = item.total;
+			for (const { i, block } of item.items) out[i] = block;
+		}
+		return out;
+	}
+}
 
 beforeAll(async () => {
 	fs.writeFileSync(path.join(dir, "config.yml"), "setupVersion: 3\nmodelRoles:\n  default: fake/echo\n  smol: fake/echo\n");
@@ -133,6 +151,21 @@ describe("a bot", () => {
 		expect(kinds.filter(kind => kind === "partial").length).toBeGreaterThan(2);
 		expect(kinds.filter(kind => kind === "entry").length).toBe(2);
 		expect(bot("Monogram").unread).toBe(0);
+		await client.ask("watch", { to: null });
+	});
+
+	test("a screen that takes blocks gets the chat as omp's screen draws it, live", async () => {
+		const screen = new Tern();
+		await screen.open("monogram");
+		expect(screen.blocks.map(block => block.kind).slice(0, 2)).toEqual(["user", "say"]);
+		await client.ask("send", { to: "monogram", text: "slow 80 five six seven eight" });
+		await until("a reply under way", () => screen.blocks.some(block => block.kind === "say" && block.live));
+		await rested("Monogram", "five six seven eight");
+		await until("the whole reply", () => screen.blocks.some(block => block.kind === "say" && !block.live && block.text.includes("seven eight")));
+		const { items } = await client.ask("history", { to: "monogram", limit: 1000 });
+		await until("the same chat", () => Bun.deepEquals(screen.blocks, blocksOf(items, null, new Map(), "Monogram", true)));
+		// omp's own entries are not sent too.
+		expect(news.slice(screen.from).filter(item => item.ev === "entry" || item.ev === "partial")).toEqual([]);
 		await client.ask("watch", { to: null });
 	});
 
@@ -300,6 +333,17 @@ describe("groups", () => {
 		await Bun.sleep(300);
 		expect((await lines()).length).toBe(5);
 		expect(model.seen.length - before).toBe(1);
+	});
+
+	test("a screen that takes blocks gets a group's lines", async () => {
+		const room = team.rooms[0];
+		if (!room) throw new Error("No group");
+		const screen = new Tern();
+		await screen.open(room.id);
+		const { items } = await client.ask("lines", { to: room.id, limit: 1000 });
+		expect(items.length).toBeGreaterThan(0);
+		expect(screen.blocks).toEqual(roomBlocks(items));
+		await client.ask("watch", { to: null });
 	});
 
 	test("PASS is not posted", async () => {
