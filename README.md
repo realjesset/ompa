@@ -2,16 +2,19 @@
   <img src="site/media/banner.svg" alt="ompa: a team of agents for your omp terminal" width="100%">
 </p>
 
-**ompa** (omp-agents) puts a small team of bots inside [Tern](https://stencil.so/tern). Tell a bot what you want done. It gives the work to coding agents in Tern tabs, checks what they did, and asks you only what is yours to decide. Every bot works in a space of its own, away from your files. It runs on [omp](https://omp.sh), with the models you are already signed in to.
+**ompa** (omp-agents) gives [omp](https://omp.sh) a small team of bots. Tell one what you want done. It does the work in a container of its own, away from your files, asks the others when it needs them, and comes to you only with what is yours to decide. They keep going when you close the terminal, with the models you are already signed in to.
 
-![A bot hands three tasks to three workers, checks them and reports back](site/media/hand-off.gif)
+<img src="site/media/omp-chat.png" alt="The bots' screen in an omp terminal: the team on the left, a chat with a table, code and a figure on the right" width="100%">
 
-<sub>A real run on a small demo project, sped up.</sub>
+<sub>Made-up bots and messages, in an ordinary terminal.</sub>
+
+Working in [Tern](https://stencil.so/tern)? ompa has a [screen for it](#in-tern) too: the same bots and the same chats, with tabs you can watch.
 
 **ompa creates ompa.** Everything here is self-made by ompa's own AI agent.
 
 - [Install](#install)
 - [What it does](#what-it-does)
+- [In Tern](#in-tern)
 - [Keys and commands](#keys-and-commands)
 - [Settings](#settings)
 - [Permissions](#permissions)
@@ -21,8 +24,6 @@
 
 ## Install
 
-You need a Mac with [Tern](https://stencil.so/tern) and git.
-
 **1. Get omp**, if `omp` isn't on your machine yet, and run it once to sign in to a model:
 
 ```sh
@@ -30,272 +31,262 @@ curl -fsSL https://omp.sh/install | sh
 omp
 ```
 
-**2. Add ompa to Tern:**
+**2. Add ompa:**
+
+```sh
+omp plugin install github:realjesset/ompa
+```
+
+**3. Open it.** Start `omp` and type `/bots`, or press <kbd>ctrl</kbd><kbd>alt</kbd><kbd>B</kbd>. Say hello to Monogram and tell it what you want done.
+
+For Tern, there is one more line, and it is enough by itself:
 
 ```sh
 tern plugin install github.com/realjesset/ompa/plugin
 ```
 
-**3. Open it.** Click the two people at the top right of Tern, or press <kbd>⌘</kbd><kbd>⌥</kbd><kbd>B</kbd>. Choose Monogram and say what you want done.
-
-You can also paste the source `github.com/realjesset/ompa/plugin` into Tern's **Settings › Plugins › Install…**
+It puts ompa into omp when it starts, from the same version, then adds its screen. Click the two people at the top right of Tern, or press <kbd>⌘</kbd><kbd>⌥</kbd><kbd>B</kbd>.
 
 ### Or let an agent install it
 
 Paste this into omp, Claude Code or any agent with a shell:
 
 ```text
-Install the ompa plugin for the Tern terminal on this Mac.
-1. Run `tern --version`. If tern is missing, stop and tell me to get it from https://stencil.so/tern.
-2. Run `omp --version`. If omp is missing, ask me before running: curl -fsSL https://omp.sh/install | sh
-3. Run: tern plugin install github.com/realjesset/ompa/plugin
-4. Run `tern plugin list` and check that ompa says "ready". If it doesn't, show me what it printed.
-5. Tell me to press Cmd+Option+B in Tern, and to run `omp` once if I haven't signed in to a model.
+Install ompa, a team of bots for the omp coding agent.
+1. Run `omp --version`. If omp is missing, ask me before running: curl -fsSL https://omp.sh/install | sh
+2. Run: omp plugin install github:realjesset/ompa
+3. Run `omp plugin list` and check that ompa is in it. If it isn't, show me what it printed.
+4. Run `tern --version`. If I have Tern, also run: tern plugin install github.com/realjesset/ompa/plugin
+5. Tell me to start `omp` and type /bots, and to sign in to a model there if I haven't.
 ```
 
 ### Update and remove
 
 ```sh
-tern plugin install github.com/realjesset/ompa/plugin --force   # newest version, keeps your bots
-tern plugin remove ompa                                         # keeps your data, see "Your data"
+omp plugin upgrade ompa        # newest version, keeps your bots
+omp plugin uninstall ompa      # keeps your data, see "Your data"
+
+tern plugin install github.com/realjesset/ompa/plugin --force    # the same for Tern; brings omp's half along
+tern plugin remove ompa
 ```
 
+If you had bots start at login, turn that off in `/settings` before you remove ompa.
+
+**Coming from ompa 0.5?** Your bots, their memory, groups, routines, characters and settings move into omp the first time Tern opens the new version. What 0.5 kept stays where it was. Routines that were to run only once arrive paused, since there are only repeating ones now, and work still open in tabs stays an ordinary Tern tab. Bots can't change ompa itself any more.
+
 ## What it does
-
-### Hands out work, then checks it
-
-A bot splits a job into tasks and shows you all of them on one card. Allow it once and each task starts in a Tern tab of its own. You can open any tab, watch, and type. When a worker stops, the bot reads the result, checks it, and sends it back if it isn't right. It settles technical questions itself; the ones about your product, money or access come to you as a card, with buttons and a field for an answer in your own words.
-
-### Works as a team
-
-![A bot adds two more, asks one about a file, and both fix it in a group](site/media/teamwork.gif)
-
-<sub>A real run on a small demo project, sped up.</sub>
-
-- **Add bots by asking.** "I need a bot that fixes bugs and one that reviews security" shows one card with all of them. Allow it once and they are on the team. Or press **+**.
-- **Bring one in with <kbd>@</kbd>.** Type `@` in a chat, pick a bot, and say what you want to know. The bot you are talking to writes to it in its own words and goes on with the answer.
-- **See what they said, if you want to.** The exchange is one small tag in both chats, "Monogram messaged Irving". Click it to read the message, the steps and the answer.
-- **Groups.** Press **+** and choose **Group**, or let a bot open one when several have to work something out; you approve it. You see only what they say there. What they do stays in their own chats, folded. Write to everyone, call one with `@`, or let them hand work to each other the same way. `@you` means they need you.
-
-A bot does one thing at a time: a message from another bot waits until it is free, and yours always goes first. An answer that needs a worker, another bot or a decision of yours is sent once that is done. No bot can say yes for you: a step that needs your OK still does, whoever asked for it.
-
-After 10 messages in a row between bots they stop until you say something. Change the number, or turn it all off, in the settings under **Teamwork**.
 
 ### Works in a space of its own
 
 Every bot gets its own small computer inside yours. In there it installs, tries and breaks what it likes. It can't see or touch your files.
 
-- **It uses the container app you already have:** OrbStack, Kiri, Dory, Docker Desktop, Colima, Rancher Desktop or Podman, and starts it when needed. With none of them, a bot works in a macOS sandbox around one folder instead.
-- **It sets itself up.** A new bot installs what its one job needs, with its own model, then says hello.
-- **What crosses the border asks you first.** It asks to look into one folder, read only unless the card says otherwise, and it asks before it puts a result on your Mac. Your home folder as a whole, hidden folders and `~/Library`, where settings and keys live, stay closed even if you say yes. A file it replaces goes to the Trash.
-- **It browses with what you have.** ompa brings no browser of its own. At setup it looks which browsers you have and which command line tools can drive them (`agent-browser`, `playwright-cli`, `ardia`), and recommends one under **Settings › Chat › Browsing**. Bots browse in sessions of their own, without your sign-ins. With none of these, they use a headless Chromium in their container.
-- **It remembers where to work.** Say "use a container from now on" and approve the card to keep commands and browsing in the container. Say "work on my Mac itself" to switch to the Mac's files and programs with your chosen permissions. Change this any time under **Your bots**.
+- **It uses the container app you already have:** OrbStack, Kiri, Dory, Docker, Colima, Rancher Desktop or Podman, and starts it when needed. On a Mac with none of them, a bot works in a sandbox around one folder instead.
+- **What crosses the border asks you first.** It asks to look into one folder, read only unless the card says otherwise, and it asks before it puts a result on your computer. Your home folder as a whole, hidden folders and `~/Library`, where settings and keys live, stay closed even if you say yes. A file it replaces is kept.
+- **It browses without your sign-ins.** Public pages open in `agent-browser` or Ardia if you have one of them, else in a browser inside the container. Addresses on your own network stay closed.
+- **It has helpers.** For bigger work it starts agents that work in the same space and see no more than it does.
+- **It can work on your computer itself** if you say so: `/where computer`. There it asks before each change.
 
-In automatic mode, a bot can also ask you to approve tasks for workers in Tern tabs. Those workers run on your Mac. Container-only mode keeps the work in the container.
+### Asks you in the chat
+
+<img src="site/media/omp-question.png" alt="A question in the omp terminal, with options and a field for an answer in your own words" width="100%">
+
+A question comes up right over the message box, with the chat still in sight. Pick an answer or type your own. A step that needs your OK shows all of what it would do.
+
+Paste a password or a key into a message and ompa offers to hide it: the bot can use it, and neither its model nor the chat ever has it.
+
+### Works as a team
+
+- **Add bots by asking.** "I need a bot that fixes bugs and one that reviews security" shows one card with all of them. Allow it once and they are on the team. Or press <kbd>ctrl</kbd><kbd>N</kbd>.
+- **Bring one in with <kbd>@</kbd>.** Type `@` in a chat, pick a bot, and say what you want to know. The bot you are talking to writes to it in its own words and goes on with the answer.
+- **See what they said, if you want to.** The exchange is one line in both chats, "Monogram messaged Irving". Open it to read the message and the answer.
+- **Groups.** Open one with `/group`, or let a bot do it when several have to work something out; you approve it. Write to everyone, call one with `@`, or let them hand work to each other the same way. `@you` means they need you.
+
+A bot does one thing at a time: a message from another bot waits until it is free, and yours always goes first. No bot can say yes for you: a step that needs your OK still does, whoever asked for it. After 10 messages in a row between bots they stop until you say something.
 
 ### Gets better with use
 
-| | What it is | Asks you |
-| --- | --- | --- |
-| **Skills** | Notes on how something is done or how you like it, saved after a tricky job or a correction. All bots share them | No, unless you turn that on |
-| **Tools** | Small scripts a bot wrote because it did the same thing twice. They run where the bot works | No, unless you turn that on |
-| **Changes to ompa** | "Make the bot list wider", "add a button that…". The bot edits a copy of ompa in its own workspace | Always, with the full patch |
+After a tricky job, or when you correct it, a bot saves a **skill**: a note on how something is done or how you like it. When it does the same thing twice, it makes a **tool**: a small script. The whole team shares both. A tool runs freely in a bot's own space; on your computer it always asks, and shows its script. `/learned` lists all of it, and forgets what you untick.
 
-A change to ompa is tried in a hidden Tern first, then installed. If ompa doesn't start with it, the version before comes back by itself and the bot is told why. Updates keep your changes: new versions are merged with them. If one doesn't fit any more, the new version runs without it, and you can say "bring my changes back".
-
-See, forget and undo all of it in the settings under **Growing**.
+What they learn stays with the bots. Your other omp sessions never see it, so nothing a bot picked up on a web page ends up there.
 
 ### Works on a schedule
 
-![The Routines tab: four routines with their times and last runs](site/media/routines.png)
+Say "every weekday at 9, check my projects for failing tests" in a chat and approve the card. A routine wakes its bot at a time on the days you pick, or every so often, in the same conversation. Under **Routines** in the list you can run it now, pause it or delete it.
 
-Say "every weekday at 9, check my projects for failing tests" in a chat and approve the card, or add one yourself under **Routines**. A routine wakes its bot at a time on the days you pick, or every so often, in the same conversation. You can run it now, pause it or change it there.
+Routines run while your computer is awake, also with every terminal closed. One that was due while it slept runs once when it wakes. To have them go on after a restart of your Mac, turn on **Start your bots when you log in** in `/settings`.
 
-Routines run while your Mac is awake, also with Tern's window closed. One that was due while it slept runs once when it wakes. After a restart of your Mac they run again once Tern has started: turn on **Start at login** under Tern's **Settings › Sessions › Daemon** to have that happen by itself.
+### Goes on without a terminal
 
-### Goes on without a window
-
-Bots live in Tern's background service, not in its window. Close the window or quit Tern in the middle of a task, and the bot finishes; its answer is there when you come back. Only work in tabs needs a window to start.
-
-### Comes along on your phone
-
-<img src="site/media/phone.png" alt="A bot's chat at phone size: a routine's report, a fix, and a question with two buttons" width="280">
-
-<sub>The chat at phone size, drawn by Tern on a Mac, with made-up messages.</sub>
-
-Every bot also has an ordinary Tern chat, in a session named **ompa**. Pair [Tern's phone app](https://stencil.so/tern) with your Mac (**Connect from mobile…** in the command palette), open that session, and each bot and group is a tab: write to it, allow or deny what it wants to do, answer its questions, stop it. Tern's own notifications tell you when a bot waits. Characters, routines and settings stay on the Mac, though a bot adds a routine, another bot or a group if you ask it to.
-
-On the Mac you can leave that session alone: opening it takes you to the bot's own screen. Turn it off in ompa's settings, under **Chat**.
-
-### Stays out of the way
-
-![The team list slides in beside a terminal and a bot opens](site/media/team.gif)
-
-The team list sits beside your terminals and shows who is working and who needs you. Click a bot to open its chat over the terminals, and close it to go back to where you were.
-
-### Remembers
-
-![Jumping between messages in a chat of 12,000 messages](site/media/traverse.gif)
-
-<sub>A made-up chat of 12,000 messages.</sub>
-
-Every bot has one conversation that survives restarts. The marks beside the scrollbar are the messages you sent: rest on one to read it, click it to go there, or step through them with <kbd>⌘</kbd><kbd>↑</kbd> and <kbd>⌘</kbd><kbd>↓</kbd>. Older messages load as you scroll, so a long chat stays quick.
+The bots live in one quiet omp of their own, not in your terminal. Close it in the middle of a task and the bot finishes; its answer is there when you come back, in any terminal and in Tern. A line over omp's message box says who is at work and who waits for you. With nothing left to do, that omp ends by itself.
 
 ### Has a character
 
-Each bot has a `SOUL.md`: who it is, how it talks, what it avoids. Edit it under **Character**. New bots start with one written from what you typed in the New bot dialog.
+Each bot has a `SOUL.md`: who it is, how it talks, what it avoids. Edit it with `/soul`. New bots start with one written from what you typed when you made them.
+
+## In Tern
+
+![A bot hands three tasks to three workers, checks them and reports back](site/media/hand-off.gif)
+
+<sub>A real run on a small demo project, sped up.</sub>
+
+In [Tern](https://stencil.so/tern) the team sits beside your terminals and shows who is working and who needs you. It is only another screen: the bots, their chats and their settings are the ones you have in omp, at the same time.
+
+![The team list slides in beside a terminal and a bot opens](site/media/team.gif)
+
+What Tern adds:
+
+- **Work in tabs you can watch.** A bot can split a job into tasks and show you all of them on one card. Allow it once and each task starts in a Tern tab of its own. Open any tab, watch, and type. When a worker stops, the bot reads the result, checks it, and sends it back if it isn't right. These workers run on your computer, not in the bot's space.
+- **A long chat you can find your way in.** The marks beside the scrollbar are the messages you sent: rest on one to read it, click it to go there.
+- **Your phone.** Every bot is also a chat in Tern's phone app. Pair it with your Mac (**Connect from mobile…** in the command palette) and open the session **ompa**: write, allow or deny a step, answer a question.
+
+![A bot adds two more, asks one about a file, and both fix it in a group](site/media/teamwork.gif)
+
+<sub>A real run on a small demo project, sped up.</sub>
 
 ## Keys and commands
+
+In the omp terminal, on the bots' screen:
+
+| Key | Does |
+| --- | --- |
+| <kbd>ctrl</kbd><kbd>alt</kbd><kbd>B</kbd> | Open the bots, from anywhere in omp |
+| <kbd>↑</kbd> <kbd>↓</kbd> | Another chat, with nothing typed |
+| <kbd>ctrl</kbd><kbd>G</kbd> | The next chat that waits for you |
+| <kbd>ctrl</kbd><kbd>N</kbd> | New bot |
+| <kbd>⏎</kbd> | Send. With nothing typed: open what the bot asks |
+| <kbd>⇧</kbd><kbd>⇥</kbd> | Back to the question |
+| <kbd>@</kbd> | Bring in a bot |
+| <kbd>ctrl</kbd><kbd>O</kbd> | Show or fold every step |
+| <kbd>ctrl</kbd><kbd>V</kbd> | Paste a picture; its hidden data is taken out first |
+| <kbd>ctrl</kbd><kbd>C</kbd> | Clear what is typed, or stop the bot |
+| <kbd>esc</kbd> | Back to omp |
+
+| Type in a chat | Does |
+| --- | --- |
+| `/settings` | Teamwork, learning, browsing, and what new bots start with |
+| `/new` | A new conversation; the old one stays in omp |
+| `/stop` | Stops what the bot is doing |
+| `/model`, `/effort` | Which model it runs on, and how hard it thinks |
+| `/access ask`, `read` or `full` | What it may do without asking |
+| `/where space` or `computer` | Where it works |
+| `/folders` | Your folders that are open to it, to close them |
+| `/soul` | Who it is |
+| `/group` | Open a group |
+| `/learned` | What the bots learned |
+| `/remove <bot>` | Takes it off the team |
+
+In Tern:
 
 | Key | Does |
 | --- | --- |
 | <kbd>⌘</kbd><kbd>⌥</kbd><kbd>B</kbd> | Show or hide the team |
 | <kbd>⌃</kbd><kbd>N</kbd> | New bot or group |
-| <kbd>@</kbd> | In a message: bring in a bot. <kbd>↑</kbd> <kbd>↓</kbd> choose, <kbd>⏎</kbd> or <kbd>⇥</kbd> take it |
 | <kbd>⌃</kbd><kbd>L</kbd> | Show or hide the list beside a chat |
 | <kbd>⌘</kbd><kbd>↑</kbd> / <kbd>⌘</kbd><kbd>↓</kbd> | The message you sent before or after |
 | <kbd>⏎</kbd> | Send. In an empty message: allow the step that waits |
-| <kbd>⇧</kbd><kbd>⏎</kbd> | New line |
-| <kbd>⌘</kbd><kbd>V</kbd> | Paste text or a picture |
-| <kbd>esc</kbd> | Close the open menu, picker or dialog |
-
-| Type in a chat | Does |
-| --- | --- |
-| `/settings` | Opens the settings |
-| `/context` | Shows how full the bot's context is |
-
-**ompa settings…** is also in Tern's command palette.
 
 ## Settings
 
-![The settings: search, pages, switches and menus](site/media/settings.gif)
+`/settings` in any chat. They are the same in omp and in Tern.
 
-| Page | What is there | Default |
-| --- | --- | --- |
-| Chat | Show the team at startup | off |
-| | Animations | on |
-| | Show bots in Tern's phone app | on |
-| | Enter allows a waiting step | on |
-| | Steps shown before a long run folds | 3 |
-| | Browser CLI: the best one installed, or one you pick | auto |
-| Notifications | When a bot needs you | on |
-| | When a bot is done | off |
-| | When a routine ran | on |
-| | Sound | on |
-| New bots | Model, thinking, permissions, tabs or helpers | omp's default, medium, ask before writes, tabs |
-| | Where it works | a space of its own |
-| | Sets up its own space | on |
-| Workers | Most at once, for each bot | 12 |
-| | Reuse open sessions | on |
-| | Model and thinking | omp's defaults |
-| Teamwork | Bots may message each other | on |
-| | Messages in a row before you have to say something | 10 |
-| Growing | Learn from work: by themselves, ask me first, off | by themselves |
-| | Offer changes to ompa | on |
-| | What they learned, and your changes to ompa, to forget or undo | |
-| Your bots | Where it works, open folders, permissions, clear chat, delete a bot or group | |
-| About | Version, update command, data folder, restore defaults | |
+| | Default |
+| --- | --- |
+| Bots may message each other | yes |
+| Messages between them in a row before you have to say something | 10 |
+| How they save skills and tools: by themselves, ask me first, not at all | by themselves |
+| What bots in a container open public pages in | the best there is |
+| Start your bots when you log in (Mac) | no |
+| Steps shown before a run of them folds | 3 |
+| Where a new bot works, and what it may do with your files | its own container, ask before changes |
+| A new bot's model and thinking | omp's own |
 
-A dot marks what you changed, with **Reset** beside it.
+A bot that another bot adds always starts in a container and asks before changes, whatever you set for your own.
+
+Tern has a few more, for what only it has: animations, notifications, the phone, and how many workers a bot may run at once and on which model.
 
 ## Permissions
 
-What a bot may do without asking is set for each bot, and depends on where it works:
-
-| Permission | In a space of its own | On this Mac |
+| `/access` | In a space of its own | On your computer |
 | --- | --- | --- |
-| Ask before writes | Does what it likes in there. Opening a folder, putting something on your Mac and starting workers ask | Reads and looks around freely. Every change, and every command that isn't a plain look, asks first |
-| Ask for everything | Also asks before each command in its own space | Asks before commands, changes and every message to a worker |
-| Read only | Can't put anything on your Mac or change a folder you opened, and starts no workers | Has no tools that change anything and starts no workers |
+| `ask` | Does what it likes in there. Opening a folder and delivering a file ask | Reads freely. Every change and every command asks |
+| `read` | The same in there; it can't change or deliver anything of yours | Can only look |
+| `full` | As `ask` | Runs commands and changes files without asking |
 
-A bot in its own space can use the internet, so what you let it read could leave your Mac. Open the folder it needs, not more. A container is a strong wall but not a perfect one: don't use it to run software you know to be hostile.
+A bot in its own space can use the internet, so what you let it read could leave your computer. Open the folder it needs, not more. A container is a strong wall but not a perfect one: don't use it to run software you know to be hostile.
 
-A routine works under the same permission as its bot. When a step needs your OK and you are away, the bot waits, and tells you here and on your phone.
+A routine works under the same permission as its bot. When a step needs your OK and you are away, the bot waits.
 
-Workers are ordinary omp sessions and follow **your own omp settings**, not the bot's permission. ompa tells them not to push, delete, publish or message anyone unless you agreed, but that is an instruction, not a lock. If omp runs commands without asking on your machine, so do the workers.
+Workers in Tern tabs are ordinary omp sessions and follow **your own omp settings**, not the bot's permission. If omp runs commands without asking on your machine, so do they.
 
 ## Your data
 
-Chats, settings and characters stay on your Mac, in Tern's data folder for the plugin. **Settings › About › Open folder** shows it.
+Everything is on your computer, in omp's folder:
 
-| | |
+| `~/.omp/agent/` | |
 | --- | --- |
-| `bots.db` | Chats, groups, routines and settings (SQLite) |
-| `souls/<bot>/SOUL.md` | Characters |
-| `agents/<bot>/` | omp's own session files and the briefs given to workers |
-| `images/` | Pasted pictures, deleted after a day |
-| `skills/`, `tools/` | What the bots learned |
-| `source/` | A git repository of ompa with your changes to it |
-| `~/.ompa/bots/<bot>/` | What a bot has in its own space. Outside Tern's folder, so container apps can share it |
+| `sessions/` | The bots' conversations, as ordinary omp sessions |
+| `ompa/team.json` | The team, routines and settings |
+| `ompa/bots/<bot>/` | Its character, and `space/`: what it has in its own space |
+| `ompa/rooms/` | What was said in groups |
+| `ompa/learned/` | Skills and tools |
+| `ompa/removed/` | Folders of bots you took off the team |
+| `ompa/engine.log` | What went wrong, if something did |
 
-ompa has no server and sends nothing anywhere itself. Your messages go to the model providers you set up in omp. Removing the plugin keeps this folder, so delete it by hand to start over.
+ompa has no server and sends nothing anywhere itself. Your messages go to the model providers you set up in omp. Photos lose their hidden data, such as where they were taken, before a model sees them. Removing the plugin keeps all of this, so delete `ompa/` by hand to start over.
 
 ## Problems
 
 | You see | Do this |
 | --- | --- |
-| "omp isn't installed on this Mac" | Install omp, run `omp` once to sign in, and send the message again |
-| "That request failed" | The model provider refused. Run `omp` in a terminal to see whether it works there |
-| "Open in another window" | Your bots show in one Tern window at a time. **Show them here** moves them over |
-| "… did not start. Open it once" | The container app needs a first start or a sign-in by hand. Open it, then send your message again |
-| "ompa is now …, your own changes don't fit yet" | Say "bring my changes back" to any bot, or drop them under **Settings › Growing** |
-| A routine didn't run | Was the Mac asleep, or not started? It runs once when the Mac is awake and Tern has started |
-| No **ompa** session on the phone | Open Tern's window on the Mac once: it creates the session. Check **Show bots in Tern's phone app** in ompa's settings, under **Chat** |
-| "The Bots panel stopped" | Tern stops any plugin panel that takes longer than 50 ms, which a very busy Mac can cause. **Reload** brings the chat back; only unsent text is lost |
-| No Bots button | `tern plugin list` shows whether ompa loaded, and why not |
+| "No default model selected" | Run `omp` and sign in to a model |
+| "The bots' engine did not start" | Look at the end of `~/.omp/agent/ompa/engine.log` |
+| "This computer has no container app that ompa knows" | Install one of those [above](#works-in-a-space-of-its-own), or let the bot work on your computer with `/where computer` |
+| "… did not start. Open it once" | The container app needs a first start or a sign-in by hand |
+| "The bots run on a newer ompa" | This omp was open during an update. Restart it |
+| A routine didn't run | Was the computer asleep, or restarted? See [Works on a schedule](#works-on-a-schedule) |
+| No Bots button in Tern | `tern plugin list` shows whether ompa loaded, and why not |
 
-Anything else: [open an issue](https://github.com/realjesset/ompa/issues) with what `tern --version`, `omp --version` and `tern plugin list` print.
+Anything else: [open an issue](https://github.com/realjesset/ompa/issues) with what `omp --version` and `omp plugin list` print, and `tern plugin list` if you use Tern.
 
 ### Known limits
 
-- macOS only for now. The spaces themselves are Linux containers, but pasting pictures and starting ompa still rely on macOS.
-- A bot that works in a macOS sandbox, for want of a container app, has no `apt-get` and no root, and needs a host browser CLI (such as `agent-browser` or `playwright-cli`) for web browsing.
-- The first page a bot opens inside a container (when no host browser CLI is used or container-only mode is on) takes a minute or two while it installs headless Chromium and `agent-browser` inside that container.
-- The phone shows the chats, not characters, routines or settings.
-- Tern has no hidden sessions: **ompa** still appears in its session list on the Mac.
-- Bots can start work in tabs only while a Tern window is open.
-- In a group, a step that needs your OK shows in the chat of the bot that wants it. The group says who waits and takes you there.
-- Every turn of a bot in a group or an exchange is a model request of its own. A message to a whole group asks each member once.
-- Each running bot and each worker is an omp process of a few hundred MB.
-- Tern stops a panel whose update takes over 50 ms, which can happen on a badly overloaded Mac. Press **Reload** there, then **Show my bots**: the bots kept working, and only unsent text is gone.
+- Made and tested on macOS. The omp half should also run on Linux; starting at login and Tern's screen are for the Mac only.
+- MCP servers you set up in omp are not available to a bot in a space of its own.
+- The first page a bot opens inside its container takes a minute or two while the browser is installed there.
+- A bot in a macOS sandbox, for want of a container app, has no `apt-get` and no root.
+- Videos are sent as they are: only pictures have their hidden data taken out.
+- A group takes text only. Send a picture to one bot.
+- In a group, a step that needs your OK shows in the chat of the bot that wants it.
+- Every turn of a bot in a group or an exchange is a model request of its own.
 
 ## Working on ompa
 
 ```sh
 git clone https://github.com/realjesset/ompa && cd ompa
-tern plugin link plugin     # loads it from here; saving a file reloads it
-tern plugin unlink ompa     # when you are done
+bun install
+omp plugin link .              # omp loads it from here from its next start on
+tern plugin link plugin        # the same for Tern, where saving a file reloads it
+bun run check && bun run test
 ```
 
-If you installed ompa before, run `tern plugin remove ompa` first.
-
 ```text
-plugin/            what gets installed, nothing else
-  plugin.toml      name, version, entry points
-  host.luau        the controller, in Tern's daemon: owns the team, runs the bots
-  window.luau      the window half: shows the panel, opens tabs for workers
-  desk.luau        the line between the two
-  post.luau        messages between bots, groups, and the tools for both
-  tags.luau        how `@` names are read
-  routines.luau    the schedule, and the tools a bot uses to change it
-  phone.luau       the chats the phone app shows
-  agent.luau       a bot's omp process (omp --mode rpc)
-  place.luau       where a bot works, and its tools there (bin/place.sh, space-bridge.js, border.sh, browse.sh)
-  grow.luau        skills, tools, and changes to ompa itself (bin/evolve.sh)
-  workers.luau     the agents in Tern tabs, and the tools a bot runs them with
-  store.luau       saving, in SQLite (db.luau runs the Mac's own sqlite3)
-  settings.luau    the settings and their defaults
-  guide.md         what every bot is told about its job; space.md and learn.md go with it
-  CHANGING.md      what a bot reads before it changes ompa
-  souls/           the characters bots start with
-  panel.luau       the screens; chat, cards, composer, tagger, picker, pages and prefs draw the parts
-  ompa.css         all styles, on Tern's own colors
+src/               the omp plugin
+  index.ts         /bots, its shortcut and the line over the message box
+  launch.ts        starts the engine; connect.sh does it for screens that are not omp's
+  engine/          the bots: one omp without a screen that every terminal and Tern talk to
+    protocol.ts    what the engine and its screens say to each other
+    team.ts        who is on the team, what each is at, and what waits
+    session.ts     one bot's omp session
+    space.ts       containers and the sandbox; space-tools.ts and browse.ts are what a bot has there
+    learn.ts       skills and tools;  settings.ts, routines.ts, secrets.ts, photos.ts as they are called
+    offers.ts      tools a screen brings along, such as Tern's tabs
+  ui/              the screen in an omp terminal
+plugin/            the Tern plugin: a screen over the same engine
+test/              the engine end to end, with a model that does as it is told
 site/              ompa.dev, a static page, and the pictures used here
 ```
 
-**To add a setting:** give it a default in `settings.luau`, a row in `prefs.luau`, and read it with `settings.get`.
-
-**To release:** raise `version` in `plugin/plugin.toml` and push to `main`. Installing always takes the tip of `main`, so keep it working.
+**To release:** raise `version` in `package.json` and `plugin/plugin.toml`, which have to be the same, and push to `main`. Both plugins install from the tip of `main`, so keep it working.
 
 ## License
 

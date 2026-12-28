@@ -4,12 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ompa: a team of agents for your omp terminal</title>
-<meta name="description" content="A plugin for Tern. Tell a bot what you want done: it hands the work to coding agents in your tabs, checks it and reports back. Runs on omp.">
+<meta name="description" content="A plugin for omp. Tell a bot what you want done: it works in a container of its own, brings in the others when it needs them, and asks you only what is yours to decide.">
 <meta name="theme-color" content="#081920">
 <link rel="icon" href="media/logo.svg" type="image/svg+xml">
 <link rel="canonical" href="https://ompa.dev/">
 <meta property="og:title" content="ompa: a team of agents for your omp terminal">
-<meta property="og:description" content="Tell a bot what you want done. It hands the work to coding agents in your tabs, checks it and reports back.">
+<meta property="og:description" content="Tell a bot what you want done. It works in a container of its own, brings in the others when it needs them, and asks you only what is yours to decide.">
 <meta property="og:image" content="https://ompa.dev/media/og.png">
 <meta property="og:url" content="https://ompa.dev/">
 <meta name="twitter:card" content="summary_large_image">
@@ -54,7 +54,7 @@ header a:hover { color: var(--ink); }
 .hint { font-size: 15px; }
 
 .part img.phone { width: min(300px, 100%); margin-inline: auto; }
-video, .part img { display: block; width: 100%; height: auto; border-radius: 12px; border: 1px solid var(--line); background: #17171a; }
+video, .part img, img.wide { display: block; width: 100%; height: auto; border-radius: 12px; border: 1px solid var(--line); background: #17171a; }
 section { padding: 56px 0; }
 section > h2 + p { margin-top: 12px; }
 .part { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.7fr); gap: 32px 44px; align-items: center; padding: 34px 0; }
@@ -85,71 +85,80 @@ footer { display: flex; flex-wrap: wrap; gap: 8px 24px; padding: 32px 0 56px; bo
 <main>
 	<div class="hero">
 		<h1>A team of agents for your omp terminal</h1>
-		<p>Tell a bot what you want done. It hands the work to coding agents in your <a href="https://stencil.so/tern">Tern</a> tabs, checks what they did, and asks you only what is yours to decide.</p>
+		<p>Tell a bot what you want done. It works in a container of its own, away from your files, brings in the others when it needs them, and asks you only what is yours to decide. They keep going when you close the terminal.</p>
 		<div class="install">
-			<div class="copy"><pre id="command">tern plugin install github.com/realjesset/ompa/plugin</pre><button type="button" data-copy="command">Copy</button></div>
-			<p class="hint">Needs a Mac, Tern and <a href="https://omp.sh">omp</a>. New to both? <a href="#install">Start here</a>, or <a href="#agent">let an agent do it</a>.</p>
+			<div class="copy"><pre id="command">omp plugin install github:realjesset/ompa</pre><button type="button" data-copy="command">Copy</button></div>
+			<p class="hint">Needs <a href="https://omp.sh">omp</a>. Then type <code>/bots</code> in it. New to omp? <a href="#install">Start here</a>, or <a href="#agent">let an agent do it</a>. In Tern? <a href="#tern">There is a screen for it</a>.</p>
 		</div>
 	</div>
-	<video src="media/hand-off.mp4" poster="media/hand-off.jpg" width="1280" height="800" autoplay muted loop playsinline controls aria-label="A bot hands three tasks to three workers, checks them and reports back"></video>
+	<img class="wide" src="media/omp-chat.png" width="1133" height="708" alt="The bots' screen in an omp terminal: the team on the left, a chat with a table, code and a figure on the right">
 
 	<section>
 		<h2>What it does</h2>
+		<div class="part">
+			<div><h3>Asks you in the chat</h3><p>A question comes up right over the message box, with the chat still in sight. Pick an answer or type your own. A step that needs your OK shows all of what it would do.</p></div>
+			<img src="media/omp-question.png" width="1133" height="708" loading="lazy" alt="A question in the omp terminal, with options and a field for an answer in your own words">
+		</div>
+		<div class="facts">
+			<div><h3>A space of its own</h3><p>Every bot installs, tries and breaks what it likes in its own container, with the container app you already have. Opening one of your folders or putting a file on your computer asks first.</p></div>
+			<div><h3>They work as a team</h3><p>Ask for more bots and approve them all at once. Type <code>@</code> to bring one in: what they say to each other folds into one line you can open. Or put several in a group.</p></div>
+			<div><h3>Works on a schedule</h3><p>Say “every weekday at 9, check my projects for failing tests” and approve it. Routines run with every terminal closed, and after a restart if you want.</p></div>
+			<div><h3>Gets better with use</h3><p>Bots note how you like things done and make small tools for what comes up twice. The team shares them, and <code>/learned</code> shows you all of it.</p></div>
+			<div><h3>Keeps secrets</h3><p>Paste a key and ompa offers to hide it: the bot can use it, its model never sees it. Pictures lose their hidden data, such as where they were taken, before a model gets them.</p></div>
+			<div><h3>One long memory</h3><p>Each bot keeps a single conversation across restarts, as an ordinary omp session.</p></div>
+		</div>
+	</section>
+
+	<section id="tern">
+		<h2>And a screen in Tern</h2>
+		<p>The same bots and the same chats beside your <a href="https://stencil.so/tern">Tern</a> terminals, at the same time as in omp. This one line is enough: it brings ompa for omp along.</p>
+		<div class="copy" style="margin-top:20px;max-width:720px"><pre id="tern-command">tern plugin install github.com/realjesset/ompa/plugin</pre><button type="button" data-copy="tern-command">Copy</button></div>
+		<div class="part">
+			<div><h3>Work in tabs you can watch</h3><p>A bot splits a job into tasks and shows you all of them on one card. Allow it once and each starts in a tab of its own. The bot checks what comes back, and sends it back if it isn't right.</p></div>
+			<video src="media/hand-off.mp4" poster="media/hand-off.jpg" width="1280" height="800" autoplay muted loop playsinline controls aria-label="A bot hands three tasks to three workers, checks them and reports back"></video>
+		</div>
 		<div class="part">
 			<div><h3>Beside your work, not over it</h3><p>The team sits next to your terminals and shows who is working and who needs you. Click a bot to talk to it, close it to go back.</p></div>
 			<video src="media/team.mp4" poster="media/team.jpg" width="1280" height="800" autoplay muted loop playsinline controls aria-label="The team list slides in beside a terminal and a bot opens"></video>
 		</div>
 		<div class="part">
-			<div><h3>They work as a team</h3><p>Ask for more bots and approve them all at once. Type <code>@</code> to bring one in: what they say to each other folds into one small tag you can open. Put several in a group and watch them hand work around.</p></div>
+			<div><h3>Watch them hand work around</h3><p>Two bots join, one looks at a file, and both fix it in a group. A real run on a small demo project, sped up.</p></div>
 			<video src="media/teamwork.mp4" poster="media/teamwork.jpg" width="1280" height="800" autoplay muted loop playsinline controls aria-label="A bot adds two more, asks one about a file, and both fix it in a group"></video>
-		</div>
-		<div class="part">
-			<div><h3>Works on a schedule</h3><p>Say “every weekday at 9, check my projects for failing tests” and approve it. Routines run while your Mac is awake, also with Tern's window closed.</p></div>
-			<img src="media/routines.png" width="1180" height="640" loading="lazy" alt="The Routines tab: four routines with their times and last runs">
 		</div>
 		<div class="part">
 			<div><h3>On your phone too</h3><p>Every bot and group is a chat in Tern's phone app: write to it, allow or deny a step, answer its questions. Shown here at phone size, drawn by Tern on a Mac.</p></div>
 			<img class="phone" src="media/phone.png" width="390" height="780" loading="lazy" alt="A bot's chat at phone size: a routine's report, a fix, and a question with two buttons">
-		</div>
-		<div class="part">
-			<div><h3>One long memory</h3><p>Each bot keeps a single conversation across restarts. Marks beside the scrollbar take you to anything you asked before, even 12,000 messages back.</p></div>
-			<video src="media/traverse.mp4" poster="media/traverse.jpg" width="1280" height="800" autoplay muted loop playsinline controls aria-label="Jumping between messages in a chat of 12,000 messages"></video>
-		</div>
-		<div class="part">
-			<div><h3>Set up your way</h3><p>Type <code>/settings</code> in any chat: models for bots and workers, what they may do without asking, notifications, and how many work at once.</p></div>
-			<video src="media/settings.mp4" poster="media/settings.jpg" width="1280" height="800" autoplay muted loop playsinline controls aria-label="The settings: search, pages, switches and menus"></video>
 		</div>
 	</section>
 
 	<section id="install">
 		<h2>Install</h2>
 		<ol class="steps">
-			<li><div><h3>Get Tern and omp</h3><p>Download <a href="https://stencil.so/tern">Tern</a>. Then install omp, and run <code>omp</code> once to sign in to a model.</p>
+			<li><div><h3>Get omp</h3><p>Then run <code>omp</code> once to sign in to a model.</p>
 				<div class="copy"><pre id="omp">curl -fsSL https://omp.sh/install | sh</pre><button type="button" data-copy="omp">Copy</button></div></div></li>
 			<li><div><h3>Add ompa</h3>
-				<div class="copy"><pre id="again">tern plugin install github.com/realjesset/ompa/plugin</pre><button type="button" data-copy="again">Copy</button></div></div></li>
-			<li><div><h3>Say hello to Monogram</h3><p>Press <kbd>⌘</kbd> <kbd>⌥</kbd> <kbd>B</kbd> in Tern, choose Monogram, and tell it what you want done.</p></div></li>
+				<div class="copy"><pre id="again">omp plugin install github:realjesset/ompa</pre><button type="button" data-copy="again">Copy</button></div></div></li>
+			<li><div><h3>Say hello to Monogram</h3><p>Start <code>omp</code>, type <code>/bots</code>, and tell it what you want done.</p></div></li>
 		</ol>
 	</section>
 
 	<section id="agent">
 		<h2>Or let an agent install it</h2>
 		<p>Paste this into omp, Claude Code or any agent with a shell.</p>
-		<div class="copy long" style="margin-top:20px;max-width:820px"><pre id="prompt">Install the ompa plugin for the Tern terminal on this Mac.
-1. Run `tern --version`. If tern is missing, stop and tell me to get it from https://stencil.so/tern.
-2. Run `omp --version`. If omp is missing, ask me before running: curl -fsSL https://omp.sh/install | sh
-3. Run: tern plugin install github.com/realjesset/ompa/plugin
-4. Run `tern plugin list` and check that ompa says "ready". If it doesn't, show me what it printed.
-5. Tell me to press Cmd+Option+B in Tern, and to run `omp` once if I haven't signed in to a model.</pre><button type="button" data-copy="prompt">Copy</button></div>
+		<div class="copy long" style="margin-top:20px;max-width:820px"><pre id="prompt">Install ompa, a team of bots for the omp coding agent.
+1. Run `omp --version`. If omp is missing, ask me before running: curl -fsSL https://omp.sh/install | sh
+2. Run: omp plugin install github:realjesset/ompa
+3. Run `omp plugin list` and check that ompa is in it. If it isn't, show me what it printed.
+4. Run `tern --version`. If I have Tern, also run: tern plugin install github.com/realjesset/ompa/plugin
+5. Tell me to start `omp` and type /bots, and to sign in to a model there if I haven't.</pre><button type="button" data-copy="prompt">Copy</button></div>
 	</section>
 
 	<section>
 		<h2>Good to know</h2>
 		<div class="facts">
-			<div><h3>Its own workspace</h3>          <p>Bots reuse the container app you already have, with a macOS sandbox as the fallback, and a browser you already have. Tell a bot to use a container from now on to keep its commands and browser there. Sharing a folder or delivering a file to your Mac asks for your approval.</p></div>
-			<div><h3>Gets better with use</h3><p>Bots can remember how you like things done and make tools for repeated work. Ask for a change to ompa itself and review the patch in chat. You can undo local changes in Settings.</p></div>
-			<div><h3>It stays on your Mac</h3><p>Chats and characters are files in Tern's folder. ompa has no server; messages go to the model providers you set up in omp.</p></div>
-			<div><h3>It is early</h3><p>macOS only. Bots need a Tern window to start work in tabs; everything else goes on without one.</p></div>
+			<div><h3>It stays on your computer</h3><p>Chats and characters are files in omp's folder. ompa has no server; messages go to the model providers you set up in omp.</p></div>
+			<div><h3>It is one of your plugins</h3><p>It runs on your omp, with your models, sign-ins and settings, and looks like the rest of it.</p></div>
+			<div><h3>It is early</h3><p>Made and tested on macOS. The omp half should also run on Linux. Tern's screen is for the Mac.</p></div>
 		</div>
 	</section>
 </main>
