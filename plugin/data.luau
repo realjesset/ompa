@@ -63,8 +63,8 @@ function data.effort(id: string): string
 end
 
 -- The first bot. It has no mode until the user chooses one, and no model until omp says which is its default.
-function data.foreman(): any
-	return { name = "Foreman", role = "Runs your agents", effort = "high", access = data.access[1], place = "own", last = "Ready", time = "", ctx = 0 }
+function data.monogram(): any
+	return { name = "Monogram", role = "Runs the agency", effort = "high", access = data.access[1], place = "own", last = "Ready", time = "", ctx = 0 }
 end
 
 return data

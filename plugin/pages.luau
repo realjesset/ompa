@@ -416,7 +416,7 @@ function pages.dialog(S: any, shell: any)
 		parts.button(foot, "cancel", "Cancel", "quiet", cancel, nil, { "esc" })
 		parts.button(foot, "create", label, "accent", create, nil, { "⏎" })
 	end
-	text("name", "Name", if f.kind == "group" then "Launch room" else "Patch", nil, model.form.error)
+	text("name", "Name", if f.kind == "group" then "104 Days" else "Carl", nil, model.form.error)
 	if f.kind == "group" then
 		text("job", "What it is for", "Get the launch out", "Every member is told.")
 		local pick, done = field("members", "Members", "You are in it too. Write to all of them, or call one with @.")

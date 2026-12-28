@@ -1093,8 +1093,8 @@ local function restore(saved: any)
 		end)
 	end
 	if #ids == 0 then
-		add_live("foreman", data.foreman())
-		state.order = { "foreman" }
+		add_live("monogram", data.monogram())
+		state.order = { "monogram" }
 		begin()
 	else
 		step(1)
@@ -1127,7 +1127,7 @@ end)
 
 -- Samples -----------------------------------------------------------------------------------------------------------
 
--- Who answers a message: in a group the first member it mentions, else Scout.
+-- Who answers a message: in a group the first member it mentions, else Irving.
 local function speaker_for(id: string, text: string): string
 	local bot = state.bots[id]
 	if not bot.group then
@@ -1139,7 +1139,7 @@ local function speaker_for(id: string, text: string): string
 			return member
 		end
 	end
-	return "scout"
+	return "irving"
 end
 
 local function reply(id: string, speaker: string, via: string)

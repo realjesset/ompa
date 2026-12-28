@@ -41,56 +41,56 @@ end
 
 function samples.team(): any
 	return {
-		order = { "marathon", "patch", "scout", "herald", "launch" },
+		order = { "marathon", "carl", "irving", "roger", "launch" },
 		bots = {
 			marathon = {
 				name = "Marathon", role = "Sample: a very long chat", model = "claude-sonnet-5-6", effort = "medium", access = ACCESS[1],
 				status = "success", last = "Tests pass. That closes #600.", time = "22:00", ctx = 0.31, log = long(600),
 			},
-			patch = {
-				name = "Patch", role = "Fixes bugs", model = "claude-fable-5-2", effort = "medium", access = ACCESS[1],
+			carl = {
+				name = "Carl", role = "Fixes bugs", model = "claude-fable-5-2", effort = "medium", access = ACCESS[1],
 				status = "warning", last = "Wants to push a branch", time = "14:06", ctx = 0.18,
 				log = {
 					{ from = "you", time = "14:02", text = "The login redirect in the shop app loops when the session has expired. Can you fix it?" },
-					{ from = "patch", time = "14:03", text = "Found it in `~/code/shop`. `refreshSession` returns the expired token, so the guard redirects again. I fixed the check and added a test.",
+					{ from = "carl", time = "14:03", text = "Found it in `~/code/shop`. `refreshSession` returns the expired token, so the guard redirects again. I fixed the check and added a test.",
 						tools = {
 							{ name = "read", title = "Read", target = "~/code/shop/src/auth/session.ts:40-88", targetKind = "path", status = "done", took = 210 },
 							{ name = "edit", title = "Edit", target = "~/code/shop/src/auth/session.ts:61", targetKind = "path", status = "done", took = 480, meta = { "+6 −2" } },
 							{ name = "bash", title = "Test", target = "bun test auth", targetKind = "command", status = "done", took = 3100, note = "14 passed" },
 						} },
-					{ from = "patch", time = "14:06", text = "Ready to push. This leaves your machine, so I need your OK.",
+					{ from = "carl", time = "14:06", text = "Ready to push. This leaves your machine, so I need your OK.",
 						tools = { { ask = true, name = "bash", title = "Push branch", target = "git -C ~/code/shop push origin fix/login-loop", targetKind = "command", status = "ask" } } },
 				},
 			},
-			scout = {
-				name = "Scout", role = "Researches", model = "claude-fable-5-2", effort = "high", access = ACCESS[3],
+			irving = {
+				name = "Irving", role = "Researches", model = "claude-fable-5-2", effort = "high", access = ACCESS[3],
 				status = "pending", unread = 2, last = "Comparing 5 bot products", time = "now", working = "Reading docs", ctx = 0.42,
 				log = {
 					{ from = "you", time = "13:58", text = "Compare how other bot apps handle approvals." },
-					{ from = "scout", time = "14:01", text = "Three patterns so far:\n\n| Pattern | What it does | Risk |\n|---|---|---|\n| **Ask each time** | Stops at every risky step | low |\n| **Remember** | Keeps a choice for the session | medium |\n| **Expire** | Drops requests nobody answers | low |\n\nI have read two of the five products. Sources are in `~/Documents/research/approvals.md`." },
+					{ from = "irving", time = "14:01", text = "Three patterns so far:\n\n| Pattern | What it does | Risk |\n|---|---|---|\n| **Ask each time** | Stops at every risky step | low |\n| **Remember** | Keeps a choice for the session | medium |\n| **Expire** | Drops requests nobody answers | low |\n\nI have read two of the five products. Sources are in `~/Documents/research/approvals.md`." },
 				},
 			},
-			herald = {
-				name = "Herald", role = "Writes release notes", model = "claude-opus-5-6", effort = "low", access = ACCESS[1],
+			roger = {
+				name = "Roger", role = "Writes release notes", model = "claude-opus-5-6", effort = "low", access = ACCESS[1],
 				status = "success", last = "Nothing new to report", time = "09:00", ctx = 0.06,
-				log = { { from = "herald", time = "09:00", text = "Morning check finished. Nothing merged in any of your 6 projects since yesterday, so there are no notes to write." } },
+				log = { { from = "roger", time = "09:00", text = "Morning check finished. Nothing merged in any of your 6 projects since yesterday, so there are no notes to write." } },
 			},
 			launch = {
-				name = "Launch room", role = "Group", group = true, members = { "patch", "scout", "herald" },
-				model = "claude-fable-5-2", effort = "medium", status = nil, last = "Patch: step 2 is fixed", time = "13:41", ctx = 0.11,
+				name = "104 Days", role = "Group", group = true, members = { "carl", "irving", "roger" },
+				model = "claude-fable-5-2", effort = "medium", status = nil, last = "Carl: step 2 is fixed", time = "13:41", ctx = 0.11,
 				log = {
-					{ from = "you", time = "13:31", text = "@Scout what should the launch post cover? @Herald please draft it." },
-					{ from = "scout", time = "13:33", text = "Lead with approvals and local-first. Those are what people ask about most." },
-					{ from = "herald", time = "13:40", text = "The draft is ready in `~/Documents/launch.md`. @Patch can you check the install steps?" },
-					{ from = "patch", time = "13:41", text = "Checked on a fresh user account. Step 2 was missing the reload, so I added it." },
+					{ from = "you", time = "13:31", text = "@Irving what should the launch post cover? @Roger please draft it." },
+					{ from = "irving", time = "13:33", text = "Lead with approvals and local-first. Those are what people ask about most." },
+					{ from = "roger", time = "13:40", text = "The draft is ready in `~/Documents/launch.md`. @Carl can you check the install steps?" },
+					{ from = "carl", time = "13:41", text = "Checked on a fresh user account. Step 2 was missing the reload, so I added it." },
 				},
 			},
 		},
 		routines = {
-			{ id = "r1", bot = "herald", what = "Write release notes for merged work", when = "Weekdays 09:00", last = "Quiet", tone = "muted", on = true },
-			{ id = "r2", bot = "patch", what = "Run the tests of every project", when = "Daily 02:00", last = "Passed", tone = "success", on = true },
-			{ id = "r3", bot = "scout", what = "Check new issues", when = "Every 2 h", last = "3 new", tone = "accent", on = true },
-			{ id = "r4", bot = "patch", what = "Update apps and dependencies", when = "Mon 10:00", last = "Failed", tone = "error", on = false },
+			{ id = "r1", bot = "roger", what = "Write release notes for merged work", when = "Weekdays 09:00", last = "Quiet", tone = "muted", on = true },
+			{ id = "r2", bot = "carl", what = "Run the tests of every project", when = "Daily 02:00", last = "Passed", tone = "success", on = true },
+			{ id = "r3", bot = "irving", what = "Check new issues", when = "Every 2 h", last = "3 new", tone = "accent", on = true },
+			{ id = "r4", bot = "carl", what = "Update apps and dependencies", when = "Mon 10:00", last = "Failed", tone = "error", on = false },
 		},
 	}
 end

@@ -4,7 +4,7 @@
 
 **ompa** (omp-agents) puts a small team of bots inside [Tern](https://stencil.so/tern). Tell a bot what you want done. It gives the work to coding agents in Tern tabs, checks what they did, and asks you only what is yours to decide. Every bot works in a space of its own, away from your files. It runs on [omp](https://omp.sh), with the models you are already signed in to.
 
-![Foreman hands three tasks to three workers, checks them and reports back](site/media/hand-off.gif)
+![A bot hands three tasks to three workers, checks them and reports back](site/media/hand-off.gif)
 
 <sub>A real run on a small demo project, sped up.</sub>
 
@@ -36,7 +36,7 @@ omp
 tern plugin install github.com/realjesset/ompa/plugin
 ```
 
-**3. Open it.** Click the two people at the top right of Tern, or press <kbd>⌘</kbd><kbd>⌥</kbd><kbd>B</kbd>. Choose Foreman and say what you want done.
+**3. Open it.** Click the two people at the top right of Tern, or press <kbd>⌘</kbd><kbd>⌥</kbd><kbd>B</kbd>. Choose Monogram and say what you want done.
 
 You can also paste the source `github.com/realjesset/ompa/plugin` into Tern's **Settings › Plugins › Install…**
 
@@ -68,13 +68,13 @@ A bot splits a job into tasks and shows you all of them on one card. Allow it on
 
 ### Works as a team
 
-![Foreman adds two bots, asks one about a file, and both fix it in a group](site/media/teamwork.gif)
+![A bot adds two more, asks one about a file, and both fix it in a group](site/media/teamwork.gif)
 
 <sub>A real run on a small demo project, sped up.</sub>
 
 - **Add bots by asking.** "I need a bot that fixes bugs and one that reviews security" shows one card with all of them. Allow it once and they are on the team. Or press **+**.
 - **Bring one in with <kbd>@</kbd>.** Type `@` in a chat, pick a bot, and say what you want to know. The bot you are talking to writes to it in its own words and goes on with the answer.
-- **See what they said, if you want to.** The exchange is one small tag in both chats, "Foreman messaged Security Review". Click it to read the message, the steps and the answer.
+- **See what they said, if you want to.** The exchange is one small tag in both chats, "Monogram messaged Irving". Click it to read the message, the steps and the answer.
 - **Groups.** Press **+** and choose **Group**, or let a bot open one when several have to work something out; you approve it. You see only what they say there. What they do stays in their own chats, folded. Write to everyone, call one with `@`, or let them hand work to each other the same way. `@you` means they need you.
 
 A bot does one thing at a time: a message from another bot waits until it is free, and yours always goes first. An answer that needs a worker, another bot or a decision of yours is sent once that is done. No bot can say yes for you: a step that needs your OK still does, whoever asked for it.

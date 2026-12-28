@@ -22,7 +22,7 @@ function tags.at(text: string, a: number, known: (string) -> boolean): (string?,
 		return nil, a
 	end
 	local name = string.lower(string.sub(text, a + 1, b))
-	-- "@patch-" is @patch and a dash.
+	-- "@carl-" is @carl and a dash.
 	while name ~= "" and not known(name) and string.sub(name, -1) == "-" do
 		name, b = string.sub(name, 1, -2), b - 1
 	end
