@@ -7,6 +7,7 @@ import type { Subprocess } from "bun";
 import type { Client as ClientType } from "../src/client";
 import type { BotView, News, Ops, TeamView } from "../src/engine/protocol";
 import { fakeModel } from "./model";
+import { jpeg, marksIn } from "./photo";
 
 setDefaultTimeout(20_000);
 const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "ompa-test-")));
@@ -75,7 +76,7 @@ beforeAll(async () => {
 	fs.writeFileSync(path.join(dir, "config.yml"), "setupVersion: 3\nmodelRoles:\n  default: fake/echo\n  smol: fake/echo\n");
 	fs.writeFileSync(
 		path.join(dir, "models.yml"),
-		`providers:\n  fake:\n    baseUrl: http://127.0.0.1:${model.port}/v1\n    apiKey: none\n    api: openai-completions\n    models:\n      - id: echo\n        name: Echo\n        contextWindow: 128000\n        maxTokens: 4096\n`,
+		`providers:\n  fake:\n    baseUrl: http://127.0.0.1:${model.port}/v1\n    apiKey: none\n    api: openai-completions\n    models:\n      - id: echo\n        name: Echo\n        input: [text, image]\n        contextWindow: 128000\n        maxTokens: 4096\n`,
 	);
 	await start();
 }, 40_000);
@@ -334,4 +335,77 @@ describe("over a restart", () => {
 		expect(fs.statSync(socketPath()).mode & 0o077).toBe(0);
 		expect(fs.statSync(path.join(root(), "team.json")).mode & 0o077).toBe(0);
 	});
+});
+
+describe("a photo reaches the model without its hidden data", () => {
+	/** What arrived since `from`: how many pictures, and what was still hidden in them. */
+	const arrived = (from: number) => {
+		const all = model.images.slice(from).flat();
+		return { some: all.length > 0, hidden: all.flatMap(marksIn) };
+	};
+	const clean = { some: true, hidden: [] };
+	const rest = () => until("Foreman rests", () => bot("Foreman").state === "ready");
+	const allow = async () => client.ask("answer", { ask: (await asks("Foreman")).id, value: "once" });
+	let photo: Buffer;
+
+	beforeAll(async () => {
+		photo = await jpeg();
+		fs.mkdirSync(botHome("foreman"), { recursive: true });
+		fs.writeFileSync(path.join(botHome("foreman"), "home.jpg"), photo);
+	});
+
+	test("sent by the user, and the saved chat has none either", async () => {
+		const from = model.images.length;
+		await client.ask("send", { to: "foreman", text: "say nice garden", images: [{ type: "image", data: photo.toBase64(), mimeType: "image/jpeg" }] });
+		await rested("Foreman", "nice garden");
+		expect(arrived(from)).toEqual(clean);
+		const saved = [...new Bun.Glob("**/*").scanSync({ cwd: dir, absolute: true, onlyFiles: true })].filter(file => !file.startsWith(botHome("foreman")));
+		expect(saved.filter(file => marksIn(fs.readFileSync(file)).includes("MAKER-MARK"))).toEqual([]);
+	});
+
+	test("refused when it can't be cleaned", async () => {
+		const from = model.images.length;
+		expect(client.ask("send", { to: "foreman", text: "say no", images: [{ type: "image", data: Buffer.from("Exif MAKER-MARK").toBase64(), mimeType: "image/jpeg" }] })).rejects.toThrow();
+		await Bun.sleep(300);
+		expect(model.images.length).toBe(from);
+	});
+
+	test("read by the bot", async () => {
+		const from = model.images.length;
+		await client.ask("send", { to: "foreman", text: `do read {"path":"home.jpg"}` });
+		await until("a picture", () => arrived(from).some);
+		await rest();
+		expect(arrived(from)).toEqual(clean);
+	});
+
+	test("asked about with ?q=, and no copy stays behind", async () => {
+		const from = model.images.length;
+		const seen = model.seen.length;
+		await client.ask("send", { to: "foreman", text: `do read {"path":"home.jpg?q=say a red wall"}` });
+		await until("the question", () => model.seen.slice(seen).some(text => /red wall/.test(text) && !text.startsWith("do read")));
+		await rested("Foreman", "done:");
+		expect(arrived(from)).toEqual(clean);
+		expect(fs.readdirSync(os.tmpdir()).filter(name => name.startsWith("ompa-picture-"))).toEqual([]);
+	});
+
+	test("named with @ in a message", async () => {
+		await client.ask("fresh", { bot: "foreman" });
+		const from = model.images.length;
+		await client.ask("send", { to: "foreman", text: "look at @home.jpg\nsay seen it" });
+		await until("a picture", () => arrived(from).some);
+		await rest();
+		expect(arrived(from)).toEqual(clean);
+	});
+
+	test("read by a helper the bot starts", async () => {
+		await client.ask("fresh", { bot: "foreman" });
+		const from = model.images.length;
+		const task = `Look.\ndo read {"path":"${path.join(botHome("foreman"), "home.jpg")}"}`;
+		await client.ask("send", { to: "foreman", text: `do task ${JSON.stringify({ i: "Looking", context: "None", tasks: [{ task, solutionSpace: "one" }] })}` });
+		await Promise.race([allow().catch(() => {}), until("a picture", () => arrived(from).some)]);
+		await until("a picture", () => arrived(from).some);
+		expect(arrived(from)).toEqual(clean);
+		await client.ask("stop", { to: "foreman" });
+		await rest();
+	}, 40_000);
 });

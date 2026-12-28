@@ -25,6 +25,7 @@ import { createNoOpUIContext } from "@oh-my-pi/pi-coding-agent/extensibility/ext
 import { initializeExtensions } from "@oh-my-pi/pi-coding-agent/modes/runtime-init";
 import type { ImageContent } from "@oh-my-pi/pi-ai";
 import { botHome } from "./paths";
+import { photoRules } from "./photos";
 import { type AskAnswer, type AskBody, type BotSpec, MAIL, type MailDetails } from "./protocol";
 
 /** What all bots share of the omp process they live in. */
@@ -132,7 +133,7 @@ export class BotSession {
 			...(spec.model ? { modelPattern: spec.model } : {}),
 			...(spec.effort ? { thinkingLevel: spec.effort as AgentSession["thinkingLevel"] } : {}),
 			appendSystemPrompt: hooks.prompt(),
-			extensions: [pi => hooks.tools(pi)],
+			extensions: [pi => hooks.tools(pi), photoRules],
 			interactivePrompts: true,
 			bindProcessState: false,
 			autoTitle: false,

@@ -4,6 +4,7 @@ import * as net from "node:net";
 import * as path from "node:path";
 import { type FileLockHandle, tryAcquireFileLock } from "@oh-my-pi/pi-utils";
 import { root, socketPath } from "./paths";
+import { cleanImage } from "./photos";
 import { type News, type Op, type Ops, PROTOCOL, type Reply, type Request } from "./protocol";
 import { shown } from "./session";
 import { page } from "./store";
@@ -124,7 +125,8 @@ export class Server {
 
 	readonly #ops: { [K in Op]: (params: Ops[K][0], client: Client) => Ops[K][1] | Promise<Ops[K][1]> | void | Promise<void> } = {
 		hello: () => ({ protocol: PROTOCOL, build: this.build, pid: process.pid, team: this.team.view() }),
-		send: ({ to, text, images }) => this.team.send(to, text, images),
+		// Cleaned before the chat keeps them; when that fails, the screen says so and the draft stays.
+		send: async ({ to, text, images }) => this.team.send(to, text, images && (await Promise.all(images.map(cleanImage)))),
 		stop: ({ to }) => this.team.stop(to),
 		answer: ({ ask, value }) => this.team.answer(ask, value),
 		watch: ({ to }, client) => {

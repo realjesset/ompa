@@ -3,7 +3,7 @@
  * `do <tool> <json>` calls the tool, `say <text>` answers with the text, `slow <ms> <text>` streams it with
  * pauses, `fail` is refused. After a tool result it answers "done: <result>".
  */
-type Part = { type: string; text?: string };
+type Part = { type: string; text?: string; image_url?: { url: string } };
 type Message = { role: string; content: string | Part[] | null };
 
 const textOf = (content: Message["content"]): string => (typeof content === "string" ? content : (content ?? []).flatMap(p => (p.text ? [p.text] : [])).join("\n"));
@@ -15,6 +15,8 @@ export interface FakeModel {
 	/** The system prompts it was sent. */
 	systems: string[];
 	tools: string[][];
+	/** The pictures of every request, over all its messages. */
+	images: Uint8Array[][];
 	stop(): void;
 }
 
@@ -22,6 +24,7 @@ export function fakeModel(): FakeModel {
 	const seen: string[] = [];
 	const systems: string[] = [];
 	const tools: string[][] = [];
+	const images: Uint8Array[][] = [];
 	const server = Bun.serve({
 		port: 0,
 		hostname: "127.0.0.1",
@@ -32,6 +35,7 @@ export function fakeModel(): FakeModel {
 			const last = body.messages.findLast(message => message.role === "user" || message.role === "tool");
 			const text = textOf(last?.content ?? "");
 			seen.push(text);
+			images.push(body.messages.flatMap(m => (Array.isArray(m.content) ? m.content : []).flatMap(p => (p.image_url ? [Buffer.from(p.image_url.url.split(",")[1] ?? "", "base64")] : []))));
 			systems.push(body.messages.flatMap(m => (m.role === "system" || m.role === "developer" ? [textOf(m.content)] : [])).join("\n"));
 			tools.push((body.tools ?? []).map(tool => tool.function.name));
 			const order = [...text.matchAll(/^(?:[\w ]+: )?(?:@[\w-]+ )?(do (\w+) (.+)|say ([^\n]+)|slow (\d+) (.+)|fail)$/gm)].at(-1);
@@ -68,5 +72,5 @@ export function fakeModel(): FakeModel {
 			);
 		},
 	});
-	return { port: server.port ?? 0, seen, systems, tools, stop: () => void server.stop(true) };
+	return { port: server.port ?? 0, seen, systems, tools, images, stop: () => void server.stop(true) };
 }
