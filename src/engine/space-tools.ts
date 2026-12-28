@@ -70,14 +70,16 @@ export function spaceTools(pi: ExtensionAPI, space: Space, team: Team, self: str
 	const { z } = pi.zod;
 	const { home } = space;
 	let browser: Browser | undefined;
+	/** What a screen offers is the bot's own to use, and asks where it has to. */
+	const has = (ctx: ExtensionContext, name: string): boolean => toolsOf(ctx)[name] || (ctx.agent.kind !== "sub" && team.offers.tools.some(tool => tool.name === name));
 
 	// omp gives each helper these tools and rules anew, so all of this holds for them too.
 	pi.on("tool_call", async (event, ctx) => {
-		if (!toolsOf(ctx)[event.toolName]) return { block: true, reason: `\`${event.toolName}\` is not for you here: you work in a space of your own. Use \`bash\`, \`read\`, \`write\` and \`edit\`.` };
+		if (!has(ctx, event.toolName)) return { block: true, reason: `\`${event.toolName}\` is not for you here: you work in a space of your own. Use \`bash\`, \`read\`, \`write\` and \`edit\`.` };
 		if (event.toolName === "task" && (await namesFile(event.input, ctx.cwd))) return { block: true, reason: "A task can't name files of the user's with @. Write paths in your space without it." };
 		return undefined;
 	});
-	pi.on("session_start", (_event, ctx) => pi.setActiveTools(pi.getActiveTools().filter(name => toolsOf(ctx)[name])));
+	pi.on("session_start", (_event, ctx) => pi.setActiveTools(pi.getActiveTools().filter(name => has(ctx, name))));
 	pi.on("before_agent_start", (event, ctx) => (ctx.agent.kind === "sub" ? { systemPrompt: [...event.systemPrompt, HELPER] } : undefined));
 	pi.on("session_shutdown", () => browser?.close());
 

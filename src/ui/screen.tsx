@@ -157,6 +157,7 @@ function BlockView(props: { block: Block; model: Model }): JSXNode {
 				: mail.kind === "answer" ? [`${mail.name} ${mail.failed ? "couldn't answer" : "answered"}`, ""]
 				: mail.kind === "room" ? [`Wrote in ${mail.name}`, ""]
 				: mail.kind === "routine" ? [mail.name, "routine"]
+				: mail.kind === "news" ? [mail.name, ""]
 				: [mail.text, ""];
 			const more = steps.length ? `${steps.length} step${steps.length > 1 ? "s" : ""}` : "";
 			return line(text, [note, more].filter(Boolean).join(", "), mail.failed ? "error" : mail.kind === "resume" ? "muted" : "accent", (

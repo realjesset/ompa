@@ -9,9 +9,10 @@ import type { ImageContent } from "@oh-my-pi/pi-ai";
 import { guide, MONOGRAM } from "./guide";
 import { Lessons, learnTools } from "./learn";
 import { atLogin } from "./login";
+import { Offers, offeredTools } from "./offers";
 import { botDir, root } from "./paths";
 import type {
-	Access, Ask, AskAnswer, AskBody, BotSpec, BotView, MailDetails, News, Place, RoomLine, RoomSpec, RoomView, RoutineSpec, TeamView,
+	Access, Ask, AskAnswer, AskBody, BotSpec, BotView, MailDetails, News, OfferedTool, Place, RoomLine, RoomSpec, RoomView, RoutineSpec, TeamView,
 } from "./protocol";
 import { nextRun } from "./routines";
 import { BotSession, type Host } from "./session";
@@ -94,6 +95,7 @@ export class Team {
 	readonly #bots = new Map<string, Bot>();
 	readonly #rooms = new Map<string, Room>();
 	readonly lessons = new Lessons();
+	readonly offers = new Offers();
 	#routines: RoutineSpec[] = [];
 	#jobs: Job[] = [];
 	#settings: Settings = DEFAULTS;
@@ -156,9 +158,10 @@ export class Team {
 				teamTools(pi, this, spec.id, session.seal);
 				moveTool(pi, this, spec.id);
 				learnTools(pi, this, spec, space, session.seal);
+				offeredTools(pi, this, spec.id, session.seal);
 				if (spec.place === "space") spaceTools(pi, space, this, spec.id);
 			},
-			prompt: () => guide(spec, space.home, readSoul(spec.id), this.roster(spec.id), this.lessons.list(), this.#settings.learn !== "off"),
+			prompt: () => guide(spec, space.home, readSoul(spec.id), this.roster(spec.id), this.lessons.list(), this.#settings.learn !== "off", this.offers.guide),
 		});
 		const bot: Bot = { spec, session, space, inbox: [], asks: [], line, at, stale: false };
 		this.#bots.set(spec.id, bot);
@@ -432,6 +435,22 @@ export class Team {
 			fs.renameSync(botDir(id), path.join(aside, `${id}-${Date.now()}`));
 		}
 		this.#changed();
+	}
+
+	offer(tools: OfferedTool[], guide: string, send: (news: News) => void): void {
+		if (this.offers.offer(tools, guide, send)) for (const bot of this.#bots.values()) this.#renew(bot);
+	}
+
+	/** Something a screen does for the bot goes on, so what it works on for others isn't done. */
+	goesOn(id: string, what: string): void {
+		const { turn } = this.#need(id);
+		if (turn?.job && !turn.freed && !turn.job.waits.includes(what)) turn.job.waits.push(what);
+	}
+
+	wake(id: string, { about, name, text, prompt }: { about?: string; name: string; text: string; prompt: string }): void {
+		const job = about === undefined ? undefined : this.#jobs.find(job => job.to === id && job.waits.includes(about));
+		if (job) job.waits = job.waits.filter(what => what !== about);
+		this.#queue(id, { mail: { kind: "news", name, text }, prompt, ...(job ? { job: job.id } : {}), hops: job?.hops ?? 0 });
 	}
 
 	get settings(): Settings {

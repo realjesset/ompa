@@ -22,6 +22,8 @@ const MOST_BEHIND = 64 * 1024 * 1024;
 interface Client {
 	socket: net.Socket;
 	watching: string | null;
+	/** Set once it has offered tools: takes the calls. */
+	calls?: (news: News) => void;
 	partial?: { timer: Timer; news: News };
 	/** For a screen that takes blocks: the chat it watches, and what of it is not in the session yet. */
 	feed?: { of: Feed; partial: unknown; tools: Map<string, LiveTool>; timer?: Timer };
@@ -156,6 +158,7 @@ export class Server {
 			this.#dropPartial(client);
 			this.#dropFeed(client);
 			this.#clients.delete(client);
+			if (client.calls) this.team.offers.gone(client.calls);
 		});
 	}
 
@@ -207,6 +210,12 @@ export class Server {
 		secrets: () => this.team.host.vault.names(),
 		secret: async ({ value, keep }) => (keep ? this.team.host.vault.keep(value, keep.name) : ((await this.team.host.vault.known(value)) ?? null)),
 		settings: change => this.team.set(change),
+		offer: ({ tools, guide = "" }, client) => {
+			client.calls ??= news => this.#write(client, news);
+			this.team.offer(tools, guide, client.calls);
+		},
+		did: ({ id, ...came }) => this.team.offers.did(id, came),
+		wake: ({ bot, ...news }) => this.team.wake(bot, news),
 		quit: () => this.quit(),
 	};
 }

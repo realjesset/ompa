@@ -428,6 +428,75 @@ describe("groups", () => {
 	});
 });
 
+describe("tools a screen offers", () => {
+	const start = {
+		name: "worker_start", label: "Start workers", description: "Starts workers", asks: true,
+		parameters: { type: "object", properties: { tasks: { type: "array", items: { type: "object", properties: { title: { type: "string" }, task: { type: "string" } } } } }, required: ["tasks"] },
+	};
+	const look = { name: "workers", label: "Workers", description: "Lists workers", asks: false, parameters: { type: "object", properties: {} } };
+	const heard: News[] = [];
+	let tern: ClientType;
+	const called = (tool: string) => until(`a call of ${tool}`, () => heard.find((item): item is News & { ev: "call" } => item.ev === "call" && item.tool === tool));
+
+	beforeAll(async () => {
+		tern = (await Client.connect(item => heard.push(item), () => {}))!;
+		await tern.ask("offer", { tools: [start, look], guide: "## Tabs\nHand work to tabs." });
+	});
+
+	test("a bot calls one, is told of it, and the screen answers", async () => {
+		await client.ask("send", { to: "monogram", text: "do workers {}" });
+		const call = await called("workers");
+		expect(call).toMatchObject({ bot: "monogram", args: {} });
+		await tern.ask("did", { id: call.id, text: "None are open" });
+		await rested("Monogram", "None are open");
+		expect(model.systems.at(-1)).toContain("Hand work to tabs.");
+	});
+
+	test("one that needs a yes shows all of what it would do, and reaches the screen only after that", async () => {
+		heard.length = 0;
+		await client.ask("send", { to: "monogram", text: `do worker_start ${JSON.stringify({ tasks: [{ title: "Fix cart", task: "Find it\nFix it" }] })}` });
+		const ask = await asks("Monogram");
+		expect(ask.body.kind === "approval" && ask.body.prompt.full).toEndWith("\ntasks 1\n  title: Fix cart\n  task:\n    Find it\n    Fix it");
+		expect(heard.some(item => item.ev === "call")).toBe(false);
+		await client.ask("answer", { ask: ask.id, value: "deny" });
+		await until("rested", () => bot("Monogram").state === "ready");
+		expect(heard.some(item => item.ev === "call")).toBe(false);
+	});
+
+	test("the answer to another bot waits for what goes on", async () => {
+		heard.length = 0;
+		const from = model.seen.length;
+		const answered = () => model.seen.slice(from).find(text => text.includes("Carl answered your message"));
+		await client.ask("send", { to: "monogram", text: `do bot_message ${JSON.stringify({ to: "@carl", text: `do worker_start ${JSON.stringify({ tasks: [{ title: "T", task: "t" }] })}` })}` });
+		await client.ask("answer", { ask: (await asks("Carl")).id, value: "once" });
+		await tern.ask("did", { id: (await called("worker_start")).id, text: "w1 has it", goes: ["w1"] });
+		await rested("Carl", "w1 has it");
+		await Bun.sleep(300);
+		expect(answered()).toBeUndefined();
+		await tern.ask("wake", { bot: "carl", about: "w1", name: "T ended its turn", text: "All green", prompt: "say the worker is done and it holds" });
+		await until("the answer", answered);
+		expect(answered()).toContain("it holds");
+		await until("all rest", () => team.bots.every(b => b.state === "ready"));
+		const { items } = await client.ask("history", { to: "carl", limit: 1000 });
+		expect(blocksOf(items, null, new Map(), "Carl", true).some(block => block.kind === "mail" && block.mail.kind === "news" && block.mail.text === "All green")).toBe(true);
+	});
+
+	test("stopping the bot tells the screen, and a screen that leaves ends what it was asked", async () => {
+		heard.length = 0;
+		await client.ask("send", { to: "monogram", text: "do workers {}" });
+		const { id } = await called("workers");
+		await client.ask("stop", { to: "monogram" });
+		await until("told", () => heard.some(item => item.ev === "uncall" && item.id === id));
+		await until("rested", () => bot("Monogram").state === "ready");
+		heard.length = 0;
+		await client.ask("send", { to: "monogram", text: "do workers {}" });
+		await called("workers");
+		tern.close();
+		await rested("Monogram", "went away");
+		expect(await call("Monogram", "workers", {})).toContain("Tern is not open");
+	});
+});
+
 describe("over a restart", () => {
 	test("a routine asks once, is saved, and runs on demand", async () => {
 		await client.ask("send", { to: "roger", text: `do routine_add ${JSON.stringify({ name: "Morning", task: "say good morning", at: "09:00", days: [1, 2] })}` });

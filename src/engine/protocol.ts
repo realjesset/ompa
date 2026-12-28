@@ -7,6 +7,7 @@ import type { ExtensionApprovalPrompt, ExtensionUIContext, SessionEntry } from "
 import type { ImageContent } from "@oh-my-pi/pi-ai";
 import type { Block } from "../ui/blocks";
 import type { Learned } from "./learn";
+import type { Came } from "./offers";
 import type { Change, Settings } from "./settings";
 
 /** Raised when an older screen could misread the engine. The engine restarts itself for a newer screen. */
@@ -129,7 +130,8 @@ export interface RoomLine {
 
 /** Details of the messages ompa puts into a bot's omp session. */
 export interface MailDetails {
-	kind: "mail" | "answer" | "room" | "routine" | "resume";
+	/** `news`: what a screen has to say of something it does for the bot. */
+	kind: "mail" | "answer" | "room" | "routine" | "resume" | "news";
 	/** The bot, group or routine it is about. */
 	name: string;
 	/** What was said, without what only the model reads. */
@@ -139,6 +141,17 @@ export interface MailDetails {
 export const MAIL = "ompa.mail";
 
 export type Page<T> = { items: T[]; more: boolean };
+
+/** A tool a screen brings along, see `offers.ts`. */
+export interface OfferedTool {
+	name: string;
+	label: string;
+	description: string;
+	/** JSON Schema. */
+	parameters: Record<string, unknown>;
+	/** Every call needs the user's OK. */
+	asks: boolean;
+}
 
 /** Every request, with its parameters and its result. */
 export interface Ops {
@@ -169,6 +182,12 @@ export interface Ops {
 	soul: [{ bot: string; text?: string }, string];
 	routine: [{ id: string; on?: boolean; run?: boolean; remove?: boolean }, null];
 	settings: [Change, Settings];
+	/** This screen does these for the bots from now on; `guide` is added to what they are told. */
+	offer: [{ tools: OfferedTool[]; guide?: string }, null];
+	/** What came of a `call`. */
+	did: [{ id: string } & Came, null];
+	/** Wakes a bot with news of something that goes on, `about` as `did` named it. `text` is for the chat, `prompt` for the model. */
+	wake: [{ bot: string; about?: string; name: string; text: string; prompt: string }, null];
 	/** Ends the engine; bots at work go on when it next starts. */
 	quit: [Record<string, never>, null];
 }
@@ -194,5 +213,8 @@ export type News =
 	| { ev: "tool"; bot: string; id: string; result: unknown; done: boolean }
 	| { ev: "line"; room: string; line: RoomLine }
 	| FeedNews
+	/** To the screen that offers the tool. `uncall`: the bot was stopped, nobody waits for it any more. */
+	| { ev: "call"; id: string; bot: string; tool: string; args: unknown }
+	| { ev: "uncall"; id: string }
 	/** Worth telling the user wherever they are. */
 	| { ev: "tell"; what: "needs" | "done" | "routine"; id: string; text: string };
