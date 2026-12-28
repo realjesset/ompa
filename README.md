@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="site/media/banner.svg" alt="ompa: a team of bots for your terminal" width="100%">
+  <img src="site/media/banner.svg" alt="ompa: a team of agents for your omp terminal" width="100%">
 </p>
 
 **ompa** (omp-agents) puts a small team of bots inside [Tern](https://stencil.so/tern). Tell a bot what you want done. It gives the work to coding agents in Tern tabs, checks what they did, and asks you only what is yours to decide. Every bot works in a space of its own, away from your files. It runs on [omp](https://omp.sh), with the models you are already signed in to.

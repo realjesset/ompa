@@ -1,7 +1,7 @@
 {
 	"name": "ompa",
 	"version": "0.6.0",
-	"description": "A team of bots for omp. They chat, work together and keep going after you close the terminal.",
+	"description": "A team of agents for your omp terminal. They chat, work together and keep going after you close it.",
 	"license": "MIT",
 	"type": "module",
 	"repository": "github:realjesset/ompa",
