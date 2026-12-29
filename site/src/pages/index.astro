@@ -2,11 +2,12 @@
 import Clip from "@/components/clip.astro";
 import Command from "@/components/command.astro";
 import Prose from "@/components/prose.astro";
+import Terminal from "@/components/terminal";
 import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import Wordmark from "@/components/wordmark.astro";
 import Layout from "@/layouts/main.astro";
-import { agentPrompt, asking, commands, features, goodToKnow, repo, summary, tern, title } from "@/lib/content";
+import { agentPrompt, asking, commands, demo, features, goodToKnow, repo, summary, tern, title } from "@/lib/content";
 
 const nav = [
 	{ href: "#features", label: "What it does" },
@@ -42,9 +43,10 @@ const nav = [
 						Needs <a class="link" href="https://omp.sh">omp</a>. New to it? <a class="link" href="#install">Start from the beginning</a>, or <a class="link" href="#agent">let an agent install it</a>.
 					</p>
 				</div>
-				<img src="/media/mascot.svg" width="328" height="309" alt="The ompa platypus in a yellow scarf, sitting on the terminal window" class="mascot relative z-1 mr-4 -mb-3 ml-auto h-auto w-40 sm:mr-10 sm:-mb-4 sm:w-56 lg:-mb-5 lg:w-80" />
+				<img src="/media/mascot.svg" width="328" height="309" alt="The ompa platypus in a yellow scarf, sitting on the terminal window" class="mascot pointer-events-none relative z-1 mr-4 -mb-3 ml-auto h-auto w-40 sm:mr-10 sm:-mb-4 sm:w-56 lg:-mb-5 lg:w-80" />
 			</div>
-			<img src="/media/omp-chat.png" width="2266" height="1416" fetchpriority="high" alt="The bots' screen in an omp terminal. On the left the team: Monogram, Carl, who needs an OK, Irving, who is working, and Roger, who has a question. On the right the chat with Monogram, with a table, code and a chart." class="block h-auto w-full rounded-2xl border-6 border-foreground bg-foreground sm:rounded-3xl" />
+			<Terminal client:visible />
+			<p class="mt-4 text-base text-muted-foreground">{demo}</p>
 		</section>
 
 		<section id="features" aria-labelledby="features-title" class="shell pb-20 sm:pb-28">

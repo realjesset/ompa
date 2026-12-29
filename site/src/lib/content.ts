@@ -24,6 +24,8 @@ export interface Fact {
 	text: string;
 }
 
+export const demo = "A demo of the screen you get in omp, in ompa's colors. The bots follow a script, and nothing you type leaves this page.";
+
 export const asking: Fact = {
 	title: "It asks you in the chat",
 	text: "A question comes up right over the message box, with the chat still in sight. Pick an answer or type your own. A step that needs your OK shows all of what it would do.",
