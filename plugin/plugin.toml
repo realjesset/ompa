@@ -1,7 +1,7 @@
 schema = 1
 id = "ompa"
 name = "ompa"
-version = "0.6.1"
+version = "0.6.2"
 description = "A team of bots that hand work to your agents in Tern tabs, check it and report back. Runs on omp."
 icon = "mark"
 host = "host.luau"

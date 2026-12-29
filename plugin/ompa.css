@@ -108,8 +108,9 @@ html.tabs-v .plugin-mount[data-plugin='ompa'][data-ui='toggle'] {
    and with it the programs' sizes. */
 html:has(.plugin-mount[data-plugin='ompa'] .bots.on) #panel > .tn-stage { opacity: 0; }
 
-/* The team list takes its room from the terminals, as Files does on the left. */
-html:has(.plugin-mount[data-plugin='ompa'] .bots-side:not(.out)) #panel > .tn-stage { margin-right: 288px !important; transition: opacity 0.2s var(--ease); }
+/* The team list takes its room from the terminals, as Files does on the left. Tern draws the list at the interface's
+   zoom (its font size over 13), but not the stage. */
+html:has(.plugin-mount[data-plugin='ompa'] .bots-side:not(.out)) #panel > .tn-stage { margin-right: calc(288px * var(--tn-zoom, 1)) !important; transition: opacity 0.2s var(--ease); }
 /* Tern's cards for agents that wait would lie on the list and take its clicks: they go beside it, and wait under the
    bell while a bot's screen or the settings are open. */
 html:has(.plugin-mount[data-plugin='ompa'] .bots-side:not(.out)) #needs { transform: translateX(-288px); }
@@ -127,8 +128,10 @@ html:has(.plugin-mount[data-plugin='ompa'] :is(.bots.on, .ompa-prefs)) #needs { 
 
 .plugin-mount[data-plugin='ompa'][data-ui='panel'] {
 	--bots-bg: var(--bg-3);
-	/* The stage starts after the side tabs' column (`--vt-room`, set only with tabs down the side). */
-	--bots-left: calc(var(--vt-room, 0px) * var(--tn-zoom, 1) + 1px);
+	/* All of this is drawn at the interface's zoom. `--vt-room` (the side tabs' column, set only with tabs down the
+	   side) and `--tn-wg-height` are lengths before it, `--tn-bar` is one after it. */
+	--bots-top: calc(var(--tn-bar, 40px) / var(--tn-zoom, 1));
+	--bots-left: calc(var(--vt-room, 0px) + 1px);
 	--bots-side: 288px;
 	--bots-measure: 736px;
 
@@ -139,7 +142,7 @@ html:has(.plugin-mount[data-plugin='ompa'] :is(.bots.on, .ompa-prefs)) #needs { 
 	   ground beside it, as Files does. */
 	.bots.on {
 		--bots-right: calc(var(--bots-side) + 1px);
-		position: fixed; top: var(--tn-bar, 40px); left: var(--bots-left); right: var(--bots-right); bottom: var(--tn-wg-height, 0px); z-index: 20;
+		position: fixed; top: var(--bots-top); left: var(--bots-left); right: var(--bots-right); bottom: var(--tn-wg-height, 0px); z-index: 20;
 		display: flex; align-items: stretch;
 		color: var(--t1); font: 400 13px/18px var(--sans); outline: none; cursor: default;
 	}
@@ -770,7 +773,7 @@ html:has(.plugin-mount[data-plugin='ompa'] :is(.bots.on, .ompa-prefs)) #needs { 
 	/* The team list, on the right: like the Files pane, no ground of its own and secondary ink. ------------------- */
 
 	.bots-side {
-		position: fixed; top: var(--tn-bar, 40px); right: 1px; bottom: var(--tn-wg-height, 0px); z-index: 19;
+		position: fixed; top: var(--bots-top); right: 1px; bottom: var(--tn-wg-height, 0px); z-index: 19;
 		width: var(--bots-side); display: flex; flex-direction: column; padding: 8px 8px 0;
 		color: var(--t1); font: 400 13px/18px var(--sans); cursor: default;
 	}
@@ -872,7 +875,7 @@ html:has(.plugin-mount[data-plugin='ompa'] :is(.bots.on, .ompa-prefs)) #needs { 
 	/* The settings: Tern's own `.pf` page as a sheet in the middle of the window, as omp's is. --------------------- */
 
 	.ompa-prefs {
-		position: fixed; top: var(--tn-bar, 40px); left: 0; right: 0; bottom: 0; z-index: 80; outline: none;
+		position: fixed; top: var(--bots-top); left: 0; right: 0; bottom: 0; z-index: 80; outline: none;
 		display: grid; place-items: center; padding: 24px; background: var(--modal-dim, var(--dim));
 		color: var(--t1); font: 400 13px/18px var(--sans); cursor: default;
 		> .pf.sheet.wide {
@@ -898,7 +901,7 @@ html:has(.plugin-mount[data-plugin='ompa'] :is(.bots.on, .ompa-prefs)) #needs { 
 	/* New bot: a dialog over the panel. --------------------------------------------------------------------------- */
 
 	.bots-scrim {
-		position: fixed; top: var(--tn-bar, 40px); left: var(--bots-left); right: var(--bots-right); bottom: var(--tn-wg-height, 0px); z-index: 70;
+		position: fixed; top: var(--bots-top); left: var(--bots-left); right: var(--bots-right); bottom: var(--tn-wg-height, 0px); z-index: 70;
 		display: grid; place-items: center; padding: 24px; overflow-y: auto;
 		border-radius: var(--tn-card-r, 12px); background: var(--modal-dim, var(--dim));
 		color: var(--t1); font: 400 13px/18px var(--sans);
