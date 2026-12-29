@@ -1,0 +1,220 @@
+---
+import Clip from "@/components/clip.astro";
+import Command from "@/components/command.astro";
+import Prose from "@/components/prose.astro";
+import { buttonVariants } from "@/components/ui/button";
+import { Card, CardContent, CardHeader } from "@/components/ui/card";
+import Wordmark from "@/components/wordmark.astro";
+import Layout from "@/layouts/main.astro";
+import { agentPrompt, asking, commands, features, goodToKnow, repo, summary, tern, title } from "@/lib/content";
+
+const nav = [
+	{ href: "#features", label: "What it does" },
+	{ href: "#tern", label: "In Tern" },
+	{ href: repo, label: "GitHub" },
+];
+---
+<Layout>
+	<a href="#main" class="sr-only focus:not-sr-only focus:fixed focus:top-4 focus:left-4 focus:z-10 focus:rounded-lg focus:bg-foreground focus:px-4 focus:py-2 focus:text-background">Skip to the content</a>
+
+	<header class="shell flex items-center gap-5 py-5 sm:gap-7">
+		<a href="/" aria-label="ompa, home" class="mr-auto flex items-center rounded-md">
+			<Wordmark class="mt-1.5 h-9 w-auto" />
+		</a>
+		<nav aria-label="Main">
+			<ul class="flex items-center gap-5 sm:gap-7">
+				{nav.map(item => (
+					<li class:list={[item.href !== repo && "hidden sm:block"]}><a href={item.href} class="font-medium underline-offset-8 hover:underline hover:decoration-2">{item.label}</a></li>
+				))}
+				<li><a href="#install" class={buttonVariants({ size: "lg" })}>Install</a></li>
+			</ul>
+		</nav>
+	</header>
+
+	<main id="main" tabindex="-1" class="outline-none">
+		<section aria-labelledby="hero-title" class="shell pt-10 pb-20 sm:pt-16 sm:pb-28">
+			<div class="grid items-end gap-x-10 lg:grid-cols-[minmax(0,1fr)_auto]">
+				<div class="flex flex-col gap-6 pb-10 lg:pb-16">
+					<h1 id="hero-title" class="max-w-[13ch] text-[clamp(2.75rem,7.5vw,5.25rem)]/[1.02]">{title}</h1>
+					<p class="max-w-[56ch] text-lg/relaxed text-muted-foreground sm:text-xl/relaxed">{summary} They keep going when you close the terminal.</p>
+					<Command text={commands.ompa} what="the command that installs ompa" class="max-w-2xl" />
+					<p class="text-base text-muted-foreground">
+						Needs <a class="link" href="https://omp.sh">omp</a>. New to it? <a class="link" href="#install">Start from the beginning</a>, or <a class="link" href="#agent">let an agent install it</a>.
+					</p>
+				</div>
+				<img src="/media/mascot.svg" width="328" height="309" alt="The ompa platypus in a yellow scarf, sitting on the terminal window" class="mascot relative z-1 mr-4 -mb-3 ml-auto h-auto w-40 sm:mr-10 sm:-mb-4 sm:w-56 lg:-mb-5 lg:w-80" />
+			</div>
+			<img src="/media/omp-chat.png" width="2266" height="1416" fetchpriority="high" alt="The bots' screen in an omp terminal. On the left the team: Monogram, Carl, who needs an OK, Irving, who is working, and Roger, who has a question. On the right the chat with Monogram, with a table, code and a chart." class="block h-auto w-full rounded-2xl border-6 border-foreground bg-foreground sm:rounded-3xl" />
+		</section>
+
+		<section id="features" aria-labelledby="features-title" class="shell pb-20 sm:pb-28">
+			<h2 id="features-title" class="text-4xl sm:text-5xl">What it does</h2>
+			<div class="mt-10 grid items-center gap-8 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] lg:gap-14">
+				<div>
+					<h3 class="text-2xl sm:text-3xl">{asking.title}</h3>
+					<p class="mt-3 max-w-[56ch] text-muted-foreground">{asking.text}</p>
+				</div>
+				<img src="/media/omp-question.png" width="2266" height="1416" loading="lazy" alt="Roger asks “Who reads this release note?” in the omp terminal, with two answers to pick from and a line for an answer in your own words." class="block h-auto w-full rounded-2xl border-4 border-foreground bg-foreground" />
+			</div>
+			<ul role="list" class="mt-14 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+				{features.map(feature => (
+					<li class={feature.tone}>
+						<Card className="h-full">
+							<CardHeader><h3 class="text-2xl">{feature.title}</h3></CardHeader>
+							<CardContent><p class="text-base/relaxed text-muted-foreground"><Prose text={feature.text} /></p></CardContent>
+						</Card>
+					</li>
+				))}
+			</ul>
+		</section>
+
+		<section id="tern" aria-labelledby="tern-title" class="dark scroll-mt-0 bg-background py-20 text-foreground sm:py-28">
+			<div class="shell">
+				<div class="grid items-end gap-8 lg:grid-cols-2 lg:gap-14">
+					<div>
+						<h2 id="tern-title" class="text-4xl sm:text-5xl">And a screen in Tern</h2>
+						<p class="mt-4 max-w-[56ch] text-muted-foreground">{tern.intro} <a class="link" href="https://stencil.so/tern">What is Tern?</a></p>
+					</div>
+					<div class="dark rounded-2xl ring-2 ring-border"><Command text={commands.tern} what="the command that installs ompa in Tern" /></div>
+				</div>
+
+				<article class="mt-16 flex flex-col gap-6">
+					<Clip name="hand-off" label="Video: a bot hands three tasks to three workers, checks them and reports back" />
+					<div class="grid gap-2 lg:grid-cols-2 lg:gap-14">
+						<h3 class="text-2xl sm:text-3xl">{tern.tabs.title}</h3>
+						<p class="max-w-[60ch] text-muted-foreground">{tern.tabs.text}</p>
+					</div>
+				</article>
+
+				<div class="mt-16 grid gap-x-8 gap-y-14 lg:grid-cols-2">
+					<article class="flex flex-col gap-5">
+						<Clip name="team" label="Video: the team list slides in beside a terminal, a bot opens, and a new bot named Carl is made" />
+						<div>
+							<h3 class="text-2xl">{tern.beside.title}</h3>
+							<p class="mt-2 max-w-[56ch] text-muted-foreground">{tern.beside.text}</p>
+						</div>
+					</article>
+					<article class="flex flex-col gap-5">
+						<Clip name="teamwork" label="Video: a bot adds two more, asks one about a file, and both fix it in a group" />
+						<div>
+							<h3 class="text-2xl">{tern.together.title}</h3>
+							<p class="mt-2 max-w-[56ch] text-muted-foreground">{tern.together.text}</p>
+						</div>
+					</article>
+				</div>
+
+				<article class="rust mt-16 grid items-center gap-10 overflow-hidden rounded-3xl bg-background px-6 pt-10 text-foreground sm:px-12 md:grid-cols-[minmax(0,1fr)_auto] lg:px-20">
+					<div class="md:pb-10">
+						<h3 class="text-3xl sm:text-4xl">{tern.phone.title}</h3>
+						<p class="mt-4 max-w-[46ch]">{tern.phone.text}</p>
+					</div>
+					<img src="/media/phone.png" width="780" height="1560" loading="lazy" alt="A chat with Monogram at phone size: a routine reports a failing test in login-inator, the fix follows, and a question offers two buttons, “Pull request” and “Push to main”." class="mx-auto -mb-28 block h-auto w-72 max-w-full rounded-t-4xl ring-8 ring-[var(--beak)] lg:w-80" />
+				</article>
+			</div>
+		</section>
+
+		<section id="install" aria-labelledby="install-title" class="scarf scroll-mt-0 bg-background py-20 text-foreground sm:py-28">
+			<div class="shell grid gap-x-14 gap-y-16 lg:grid-cols-2">
+				<div>
+					<h2 id="install-title" class="text-4xl sm:text-5xl">Install</h2>
+					<ol role="list" class="mt-8 flex flex-col gap-9">
+						<li class="flex flex-col gap-3">
+							<h3 class="text-2xl">1. Get omp</h3>
+							<Command text={commands.omp} what="the command that installs omp" />
+							<p>Then run <code class="font-mono text-[0.9em] font-semibold" translate="no">omp</code> once to sign in to a model.</p>
+						</li>
+						<li class="flex flex-col gap-3">
+							<h3 class="text-2xl">2. Add ompa</h3>
+							<Command text={commands.ompa} what="the command that adds ompa to omp" />
+						</li>
+						<li class="flex flex-col gap-3">
+							<h3 class="text-2xl">3. Say hello to Monogram</h3>
+							<p>Start <code class="font-mono text-[0.9em] font-semibold" translate="no">omp</code>, type <code class="font-mono text-[0.9em] font-semibold" translate="no">/bots</code>, and tell it what you want done.</p>
+						</li>
+					</ol>
+				</div>
+				<section id="agent" aria-labelledby="agent-title">
+					<h2 id="agent-title" class="text-4xl sm:text-5xl">Or let an agent do it</h2>
+					<p class="mt-8 mb-3">Paste this into omp, Claude Code or any agent with a shell.</p>
+					<Command long text={agentPrompt} what="the instructions for an agent that installs ompa" />
+				</section>
+			</div>
+		</section>
+
+		<section aria-labelledby="know-title" class="shell py-20 sm:py-28">
+			<h2 id="know-title" class="text-4xl sm:text-5xl">Good to know</h2>
+			<ul role="list" class="mt-10 grid gap-x-12 gap-y-9 md:grid-cols-3">
+				{goodToKnow.map(fact => (
+					<li>
+						<h3 class="text-2xl">{fact.title}</h3>
+						<p class="mt-2 max-w-[56ch] text-muted-foreground">{fact.text}</p>
+					</li>
+				))}
+			</ul>
+		</section>
+	</main>
+
+	<footer class="border-t-2">
+		<div class="shell flex flex-col gap-6 py-10 text-base sm:flex-row sm:items-center">
+			<nav aria-label="More">
+				<ul class="flex flex-wrap gap-x-7 gap-y-3">
+					<li><a class="link" href={`${repo}#readme`}>Docs</a></li>
+					<li><a class="link" href={`${repo}/issues`}>Report a problem</a></li>
+					<li><a class="link" href={`${repo}/blob/main/LICENSE`}>MIT license</a></li>
+					<li><a class="link" href="/llms.txt">For AI agents</a></li>
+				</ul>
+			</nav>
+			<p class="text-muted-foreground sm:ml-auto sm:max-w-[42ch] sm:text-right">ompa is short for omp-agents. It is not made by the makers of Tern or omp.</p>
+		</div>
+	</footer>
+
+	<p role="status" class="sr-only" id="said"></p>
+</Layout>
+
+<script>
+	const said = document.getElementById("said")!;
+	for (const button of document.querySelectorAll<HTMLElement>("[data-copy]")) {
+		const label = button.querySelector("[data-label]")!;
+		const code = button.closest("[data-command]")!.querySelector("code")!;
+		let back: ReturnType<typeof setTimeout>;
+		button.addEventListener("click", async () => {
+			clearTimeout(back);
+			try {
+				await navigator.clipboard.writeText(code.textContent!);
+				button.dataset.copied = "";
+				said.textContent = label.textContent = "Copied";
+			} catch {
+				getSelection()!.selectAllChildren(code); // no clipboard access: ready to be copied by hand
+				label.textContent = "Selected";
+				said.textContent = "Selected. Copy it with your keyboard.";
+			}
+			back = setTimeout(() => {
+				delete button.dataset.copied;
+				label.textContent = "Copy";
+				said.textContent = "";
+			}, 1800);
+		});
+	}
+
+	// Clips play only while they are in view. One that someone paused stays paused.
+	if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
+		const seen = new IntersectionObserver(
+			entries => {
+				for (const { target, isIntersecting } of entries) {
+					const clip = target as HTMLVideoElement;
+					if (!isIntersecting) {
+						if (!clip.paused) {
+							clip.dataset.left = "";
+							clip.pause();
+						}
+					} else if (clip.dataset.left !== undefined || clip.played.length === 0) {
+						delete clip.dataset.left;
+						clip.play().catch(() => {}); // autoplay refused: the controls are there
+					}
+				}
+			},
+			{ threshold: 0.4 },
+		);
+		for (const clip of document.querySelectorAll("[data-clip]")) seen.observe(clip);
+	}
+</script>

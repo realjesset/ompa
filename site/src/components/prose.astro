@@ -1,0 +1,6 @@
+---
+// A sentence from content.ts, with what stands between backticks set as code.
+interface Props { text: string }
+const parts = Astro.props.text.split("`");
+---
+{parts.map((part, at) => (at % 2 ? <code class="rounded-sm bg-muted px-1.5 py-0.5 font-mono text-[0.88em] text-foreground" translate="no">{part}</code> : part))}

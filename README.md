@@ -1,10 +1,10 @@
 <p align="center">
-  <img src="site/media/banner.svg" alt="ompa: a team of agents for your omp terminal" width="100%">
+  <img src="site/public/media/banner.svg" alt="ompa: a team of agents for your omp terminal" width="100%">
 </p>
 
 **ompa** (omp-agents) gives [omp](https://omp.sh) a small team of bots. Tell one what you want done. It does the work in a container of its own, away from your files, asks the others when it needs them, and comes to you only with what is yours to decide. They keep going when you close the terminal, with the models you are already signed in to.
 
-<img src="site/media/omp-chat.png" alt="The bots' screen in an omp terminal: the team on the left, a chat with a table, code and a figure on the right" width="100%">
+<img src="site/public/media/omp-chat.png" alt="The bots' screen in an omp terminal: the team on the left, a chat with a table, code and a figure on the right" width="100%">
 
 <sub>Made-up bots and messages, in an ordinary terminal.</sub>
 
@@ -88,7 +88,7 @@ Every bot gets its own small computer inside yours. In there it installs, tries 
 
 ### Asks you in the chat
 
-<img src="site/media/omp-question.png" alt="A question in the omp terminal, with options and a field for an answer in your own words" width="100%">
+<img src="site/public/media/omp-question.png" alt="A question in the omp terminal, with options and a field for an answer in your own words" width="100%">
 
 A question comes up right over the message box, with the chat still in sight. Pick an answer or type your own. A step that needs your OK shows all of what it would do.
 
@@ -125,13 +125,13 @@ Each bot has a `SOUL.md`: who it is, how it talks, what it avoids. Edit it with 
 
 ## In Tern
 
-![A bot hands three tasks to three workers, checks them and reports back](site/media/hand-off.gif)
+![A bot hands three tasks to three workers, checks them and reports back](site/public/media/hand-off.gif)
 
 <sub>A real run on a small demo project, sped up.</sub>
 
 In [Tern](https://stencil.so/tern) the team sits beside your terminals and shows who is working and who needs you. It is only another screen: the bots, their chats and their settings are the ones you have in omp, at the same time.
 
-![The team list slides in beside a terminal and a bot opens](site/media/team.gif)
+![The team list slides in beside a terminal and a bot opens](site/public/media/team.gif)
 
 What Tern adds:
 
@@ -139,7 +139,7 @@ What Tern adds:
 - **A long chat you can find your way in.** The marks beside the scrollbar are the messages you sent: rest on one to read it, click it to go there.
 - **Your phone.** Every bot is also a chat in Tern's phone app. Pair it with your Mac (**Connect from mobile…** in the command palette) and open the session **ompa**: write, allow or deny a step, answer a question.
 
-![A bot adds two more, asks one about a file, and both fix it in a group](site/media/teamwork.gif)
+![A bot adds two more, asks one about a file, and both fix it in a group](site/public/media/teamwork.gif)
 
 <sub>A real run on a small demo project, sped up.</sub>
 
@@ -283,7 +283,7 @@ src/               the omp plugin
   ui/              the screen in an omp terminal
 plugin/            the Tern plugin: a screen over the same engine
 test/              the engine end to end, with a model that does as it is told
-site/              ompa.dev, a static page, and the pictures used here
+site/              ompa.dev, built with Astro and shadcn/ui, and the pictures used here
 ```
 
 **To release:** raise `version` in `package.json` and `plugin/plugin.toml`, which have to be the same, and push to `main`. Both plugins install from the tip of `main`, so keep it working.

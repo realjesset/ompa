@@ -1,0 +1,178 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+@import "@fontsource-variable/fredoka";
+@import "@fontsource-variable/figtree";
+@import "@fontsource-variable/jetbrains-mono";
+
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+	--font-heading: "Fredoka Variable", ui-rounded, system-ui, sans-serif;
+	--font-sans: "Figtree Variable", system-ui, sans-serif;
+	--font-mono: "JetBrains Mono Variable", ui-monospace, SFMono-Regular, Menlo, monospace;
+	--color-ring: var(--ring);
+	--color-input: var(--input);
+	--color-border: var(--border);
+	--color-destructive: var(--destructive);
+	--color-accent-foreground: var(--accent-foreground);
+	--color-accent: var(--accent);
+	--color-muted-foreground: var(--muted-foreground);
+	--color-muted: var(--muted);
+	--color-secondary-foreground: var(--secondary-foreground);
+	--color-secondary: var(--secondary);
+	--color-primary-foreground: var(--primary-foreground);
+	--color-primary: var(--primary);
+	--color-link: var(--link);
+	--color-card-foreground: var(--card-foreground);
+	--color-card: var(--card);
+	--color-foreground: var(--foreground);
+	--color-background: var(--background);
+	--radius-sm: calc(var(--radius) * 0.6);
+	--radius-md: calc(var(--radius) * 0.8);
+	--radius-lg: var(--radius);
+	--radius-xl: calc(var(--radius) * 1.4);
+	--radius-2xl: calc(var(--radius) * 1.8);
+	--radius-3xl: calc(var(--radius) * 2.2);
+	--radius-4xl: calc(var(--radius) * 2.6);
+}
+
+/* Every colour here comes from the icon: its cream ground, rust fur, yellow scarf and near-black beak. */
+:root {
+	--cream: #fef2e2;
+	--rust: #cb5b32;
+	--scarf: #f4b642;
+	--beak: #252121;
+	--rust-deep: #b44c26; /* rust that cream text can sit on: 4.75:1 */
+
+	--background: var(--cream);
+	--foreground: var(--beak);
+	--card: #fffaf3;
+	--card-foreground: var(--beak);
+	--primary: var(--scarf);
+	--primary-foreground: var(--beak);
+	--secondary: #f8e3c6;
+	--secondary-foreground: var(--beak);
+	--muted: #f8e3c6;
+	--muted-foreground: #655850;
+	--accent: #f8e3c6;
+	--accent-foreground: var(--beak);
+	--destructive: #a3441f;
+	--link: #a3441f;
+	--border: #ecd5b6;
+	--input: #ecd5b6;
+	--ring: #a3441f;
+	--radius: 0.75rem;
+}
+
+.dark {
+	--background: var(--beak);
+	--foreground: var(--cream);
+	--card: #322c2a;
+	--card-foreground: var(--cream);
+	--secondary: #3d3532;
+	--secondary-foreground: var(--cream);
+	--muted: #3d3532;
+	--muted-foreground: #cfc1b2;
+	--accent: #3d3532;
+	--accent-foreground: var(--cream);
+	--link: var(--scarf);
+	--border: #4a413c;
+	--input: #4a413c;
+	--ring: var(--scarf);
+}
+
+.scarf {
+	--background: var(--scarf);
+	--foreground: var(--beak);
+	--card: var(--scarf);
+	--card-foreground: var(--beak);
+	--muted: #e5a42f;
+	--muted-foreground: #4a3820;
+	--link: var(--beak);
+	--border: #cf9226;
+	--ring: var(--beak);
+}
+
+.rust {
+	--background: var(--rust-deep);
+	--foreground: var(--cream);
+	--card: var(--rust-deep);
+	--card-foreground: var(--cream);
+	--muted: #9c3f1d;
+	--muted-foreground: var(--cream);
+	--link: var(--cream);
+	--border: #c9683f;
+	--ring: var(--cream);
+}
+
+@layer base {
+	* {
+		@apply border-border outline-ring;
+	}
+	html {
+		@apply scroll-smooth scroll-pt-6 font-sans;
+		-webkit-tap-highlight-color: color-mix(in srgb, var(--scarf) 40%, transparent);
+	}
+	body {
+		@apply bg-background text-[1.0625rem]/relaxed text-foreground antialiased;
+	}
+	h1,
+	h2,
+	h3 {
+		@apply font-heading font-semibold tracking-tight text-balance;
+	}
+	p {
+		@apply text-pretty;
+	}
+	/* Commands are shown as they are typed: "--" stays two dashes. */
+	code {
+		font-variant-ligatures: none;
+	}
+	a,
+	button,
+	summary {
+		touch-action: manipulation;
+	}
+	:focus-visible {
+		@apply outline-2 outline-offset-4;
+	}
+	::selection {
+		background: var(--scarf);
+		color: var(--beak);
+	}
+	@media (prefers-reduced-motion: reduce) {
+		html {
+			scroll-behavior: auto;
+		}
+	}
+}
+
+@layer components {
+	.link {
+		@apply font-medium text-link underline decoration-2 underline-offset-4 hover:decoration-4;
+	}
+}
+
+@layer utilities {
+	.shell {
+		width: min(72rem, 100% - 2.5rem);
+		margin-inline: auto;
+	}
+}
+
+/* The platypus drops onto the terminal window once, as the page opens. */
+@media (prefers-reduced-motion: no-preference) {
+	.mascot {
+		transform-origin: 50% 100%;
+		animation: sit 620ms cubic-bezier(0.2, 0.9, 0.3, 1.2) both;
+	}
+	@keyframes sit {
+		from {
+			transform: translateY(-2.5rem) scaleY(1.04);
+		}
+		70% {
+			transform: translateY(0) scaleY(0.96);
+		}
+	}
+}

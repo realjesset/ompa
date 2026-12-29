@@ -1,0 +1,23 @@
+---
+import { Copy01Icon, Tick02Icon } from "@hugeicons/core-free-icons";
+import { HugeiconsIcon } from "@hugeicons/react";
+import { Button } from "@/components/ui/button";
+
+interface Props {
+	text: string;
+	/** What it is, for someone who can't see where it stands: "the command that installs ompa". */
+	what: string;
+	/** Several lines of text, with the button above them. */
+	long?: boolean;
+	class?: string;
+}
+const { text, what, long, class: className } = Astro.props;
+---
+<div role="group" aria-label={what} class:list={["dark flex rounded-2xl bg-background text-foreground", long ? "flex-col-reverse" : "flex-col-reverse sm:flex-row sm:items-center", className]} data-command>
+	<pre class:list={["min-w-0 flex-1 px-5 font-mono text-sm/relaxed whitespace-pre-wrap wrap-anywhere", long ? "pt-1 pb-5" : "pt-1 pb-4 sm:py-4"]} translate="no"><code>{text}</code></pre>
+	<Button type="button" size="lg" className={long ? "group/copy m-2.5 self-end" : "group/copy m-2.5 self-end sm:self-auto"} data-copy aria-label={`Copy ${what}`}>
+		<HugeiconsIcon icon={Copy01Icon} strokeWidth={2} data-icon="inline-start" className="group-data-copied/copy:hidden" aria-hidden="true" />
+		<HugeiconsIcon icon={Tick02Icon} strokeWidth={2} data-icon="inline-start" className="hidden group-data-copied/copy:block" aria-hidden="true" />
+		<span data-label>Copy</span>
+	</Button>
+</div>

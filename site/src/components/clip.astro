@@ -1,0 +1,23 @@
+---
+interface Props {
+	name: string;
+	/** What happens in it, for people and agents that can't watch it. */
+	label: string;
+	class?: string;
+}
+const { name, label, class: className } = Astro.props;
+---
+<video
+	src={`/media/${name}.mp4`}
+	poster={`/media/${name}.jpg`}
+	width="1280"
+	height="800"
+	preload="none"
+	muted
+	loop
+	playsinline
+	controls
+	aria-label={label}
+	data-clip
+	class:list={["block h-auto w-full rounded-2xl bg-card ring-1 ring-border", className]}
+></video>

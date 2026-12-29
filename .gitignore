@@ -1,3 +1,7 @@
 .DS_Store
 tern.d.luau
 node_modules
+site/dist
+site/.astro
+.vercel
+.env.local

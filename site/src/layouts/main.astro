@@ -1,0 +1,49 @@
+---
+import "@/styles/global.css";
+import fredoka from "@fontsource-variable/fredoka/files/fredoka-latin-wght-normal.woff2?url";
+import figtree from "@fontsource-variable/figtree/files/figtree-latin-wght-normal.woff2?url";
+import { repo, summary, title } from "@/lib/content";
+
+const page = `ompa: ${title[0]!.toLowerCase()}${title.slice(1)}`;
+const about = {
+	"@context": "https://schema.org",
+	"@type": "SoftwareApplication",
+	name: "ompa",
+	description: `${title}. ${summary}`,
+	url: "https://ompa.dev/",
+	image: "https://ompa.dev/media/og.png",
+	applicationCategory: "DeveloperApplication",
+	operatingSystem: "macOS",
+	license: `${repo}/blob/main/LICENSE`,
+	sameAs: repo,
+	offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
+};
+---
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<title>{page}</title>
+		<meta name="description" content={summary} />
+		<meta name="theme-color" content="#FEF2E2" />
+		<meta name="color-scheme" content="light" />
+		<link rel="icon" href="/media/logo.svg" type="image/svg+xml" />
+		<link rel="canonical" href="https://ompa.dev/" />
+		<link rel="alternate" href="/llms.txt" type="text/plain" title="This page as plain text, for AI agents" />
+		<link rel="preload" href={fredoka} as="font" type="font/woff2" crossorigin />
+		<link rel="preload" href={figtree} as="font" type="font/woff2" crossorigin />
+		<meta property="og:type" content="website" />
+		<meta property="og:site_name" content="ompa" />
+		<meta property="og:title" content={page} />
+		<meta property="og:description" content={summary} />
+		<meta property="og:image" content="https://ompa.dev/media/og.png" />
+		<meta property="og:image:alt" content="The ompa platypus in a yellow scarf" />
+		<meta property="og:url" content="https://ompa.dev/" />
+		<meta name="twitter:card" content="summary_large_image" />
+		<script is:inline type="application/ld+json" set:html={JSON.stringify(about)} />
+	</head>
+	<body>
+		<slot />
+	</body>
+</html>
