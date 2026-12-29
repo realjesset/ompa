@@ -1,6 +1,6 @@
 {
 	"name": "ompa",
-	"version": "0.6.0",
+	"version": "0.6.1",
 	"description": "A team of agents for your omp terminal. They chat, work together and keep going after you close it.",
 	"license": "MIT",
 	"type": "module",

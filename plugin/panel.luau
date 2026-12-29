@@ -128,7 +128,7 @@ local function head(col: any, bot: any)
 	end
 	parts.icon_button(tools, "close", "x", "Back to terminals", function(ui)
 		S.send(ui, "close", "")
-	end)
+	end, { "esc" })
 end
 
 -- The bot list ------------------------------------------------------------------------------------------------------
@@ -354,7 +354,7 @@ end
 
 -- The panel ---------------------------------------------------------------------------------------------------------
 
--- Escape closes the innermost thing open, and otherwise does nothing.
+-- Escape closes the innermost thing open; with only the chat open that is the chat, and the terminal has the keys again.
 local function back(ui: any)
 	local model = S.model
 	if S.picker then
@@ -369,6 +369,8 @@ local function back(ui: any)
 	elseif S.routine then
 		S.routine = nil
 		S.redraw(ui)
+	else
+		S.send(ui, "close", "")
 	end
 end
 

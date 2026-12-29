@@ -184,6 +184,7 @@ In Tern:
 | <kbd>⌃</kbd><kbd>L</kbd> | Show or hide the list beside a chat |
 | <kbd>⌘</kbd><kbd>↑</kbd> / <kbd>⌘</kbd><kbd>↓</kbd> | The message you sent before or after |
 | <kbd>⏎</kbd> | Send. In an empty message: allow the step that waits |
+| <kbd>esc</kbd> | Close what is open over the chat, then the chat: back to your terminal |
 
 ## Settings
 
